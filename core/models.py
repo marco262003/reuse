@@ -309,7 +309,7 @@ class NotificationType(models.TextChoices):
 class Notification(models.Model):
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="notifications")
     type = models.CharField(max_length=24, choices=NotificationType.choices)
-    message = models.CharField(max_length=400)
+    message = models.TextField()  # a 150-character item name plus a 300-character rejection reason must fit
     is_read = models.BooleanField(default=False)
     created_at = models.DateTimeField(default=timezone.now)
 

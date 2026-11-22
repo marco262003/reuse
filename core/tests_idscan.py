@@ -100,6 +100,18 @@ class FileReadingTests(SimpleTestCase):
         big = preprocess.load_image(picture(size=(5000, 2500)))
         self.assertEqual(max(big.shape), preprocess.MAX_SIDE)
 
+    def test_a_pdf_with_a_huge_page_is_drawn_no_bigger_than_needed(self):
+        pdf = io.BytesIO()
+        Image.new("RGB", (100, 100), "white").save(pdf, "PDF", resolution=5)  # a 20 x 20 inch page
+        page = preprocess._first_pdf_page(pdf.getvalue())
+        self.assertLessEqual(max(page.size), preprocess.MAX_SIDE)
+
+    def test_a_picture_with_too_many_pixels_is_refused_before_it_is_decoded(self):
+        out = io.BytesIO()
+        Image.new("1", (8000, 7000)).save(out, "PNG")  # tiny file, 56 million pixels once opened
+        with self.assertRaises(preprocess.UnreadableFile):
+            preprocess.load_image(out.getvalue())
+
     def test_sideways_photo_is_turned_upright_from_its_camera_tag(self):
         exif = Image.Exif()
         exif[0x0112] = 6  # "rotate 90 degrees to view"

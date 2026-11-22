@@ -8,6 +8,8 @@ from PIL import Image, ImageOps
 
 MAX_SIDE = 2000
 PDF_DPI = 200
+# A 50-megapixel phone photo fits. A small crafted PNG can claim far more and take gigabytes once decoded.
+MAX_PIXELS = 50_000_000
 CARD_ASPECT = 1.586  # ISO ID-1 card, long side / short side
 SIGNATURES = (
     (b"\xff\xd8\xff", "image/jpeg"),
@@ -35,7 +37,9 @@ def _first_pdf_page(data):
     try:
         if len(pdf) < 1:
             raise UnreadableFile("The PDF has no pages.")
-        return pdf[0].render(scale=PDF_DPI / 72).to_pil()
+        page = pdf[0]
+        # A page can be meters wide: never draw it bigger than load_image would shrink it to anyway.
+        return page.render(scale=min(PDF_DPI / 72, MAX_SIDE / max(page.get_size()))).to_pil()
     finally:
         pdf.close()
 
@@ -47,6 +51,8 @@ def load_image(data):
         raise UnreadableFile("Not a JPG, PNG or PDF.")
     try:
         image = _first_pdf_page(data) if kind == "application/pdf" else Image.open(io.BytesIO(data))
+        if image.width * image.height > MAX_PIXELS:  # Image.open reads only the header, so this is cheap
+            raise UnreadableFile("The picture is too large.")
         image = ImageOps.exif_transpose(image).convert("RGB")
         image.thumbnail((MAX_SIDE, MAX_SIDE))
     except UnreadableFile:

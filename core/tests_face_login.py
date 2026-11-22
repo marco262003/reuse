@@ -3,6 +3,8 @@ Run with:  python manage.py test core.tests_face_login
 The face engine is replaced by the stand-in in core/testing.py, which "sees" what a test
 picture's colour says: how many faces, how far the head is turned, and whose face it is.
 """
+import base64
+import io
 import json
 import re
 from datetime import timedelta
@@ -12,6 +14,7 @@ from django.core import mail
 from django.core.cache import cache
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
+from PIL import Image
 
 from . import face_login
 from .api_auth import FACE_MESSAGES
@@ -159,6 +162,12 @@ class FaceScanTests(FaceLoginCase):
         })
         self.assertEqual(res.status_code, 410)
 
+    def test_a_frame_claiming_far_more_pixels_than_a_camera_sends_is_dropped(self):
+        out = io.BytesIO()
+        Image.new("1", (4000, 4000)).save(out, "PNG")  # a few KB on the wire, 16 million pixels once opened
+        data_url = "data:image/png;base64," + base64.b64encode(out.getvalue()).decode()
+        self.assertIsNone(face_login._decode_frame(data_url))
+
     def test_bad_frames_are_ignored_not_fatal(self):
         self.password_step()
         challenge = post(self.client, "/api/auth/face-scan/").json()
@@ -264,19 +273,30 @@ class FallbackTests(FaceLoginCase):
 
 
 class AccountsWithoutAFaceTests(FaceLoginCase):
-    def test_command_line_admin_skips_the_face_scan_unless_configured_otherwise(self):
+    def test_command_line_admin_must_add_an_id_and_scan_unless_exempted(self):
         admin = User.objects.create_superuser("admin@reuse.com", PASSWORD, first_name="REUSE", last_name="Administrator")
         res = self.password_step(user=admin)
-        self.assertEqual(res.json(), {"ok": True, "redirect": "/admin-dashboard/"})
-        with self.settings(FACE_LOGIN_EXEMPT_SUPERUSERS=False):
-            self.assertEqual(self.password_step(Client(), user=admin).json()["next"], "enroll_id")
+        self.assertEqual(res.json()["next"], "email_code")  # the inbox first, then the ID
+        self.assertFalse(self.logged_in())  # the password alone is not enough for an administrator
+        with self.settings(FACE_LOGIN_EXEMPT_SUPERUSERS=True):
+            self.assertEqual(self.password_step(Client(), user=admin).json(), {"ok": True, "redirect": "/admin-dashboard/"})
 
     def test_account_without_a_face_adds_its_id_then_scans(self):
         user = make_user("ben@g.batstate-u.edu.ph", "+639172222222", person=None)
         FakeOCR.reset()
         FakeOCR.lines = lines("REYES, BEN")
-        self.assertEqual(self.password_step(user=user).json()["next"], "enroll_id")
-        self.assertEqual(post(self.client, "/api/auth/login-code/send/").status_code, 409)  # the ID comes first
+        res = self.password_step(user=user)
+        self.assertEqual((res.json()["next"], res.json()["message"]),
+                         ("email_code", "To add your school ID, first enter the code we sent to your school email."))
+        # A password alone never adds a face: whoever knows it could put in their own.
+        res = post(self.client, "/api/auth/enroll-id/", {"consent": True})
+        self.assertEqual((res.status_code, res.json()["next"]), (409, "email_code"))
+
+        res = post(self.client, "/api/auth/login-code/verify/", {"code": self.emailed_code()})
+        self.assertEqual(res.json(), {"ok": True, "next": "enroll_id", "attempts_left": 3})
+        self.assertFalse(self.logged_in())  # the code opens the ID step, not the account
+        note = Notification.objects.get(user=user, type=NotificationType.SIGN_IN_ALERT)
+        self.assertIn("add a school ID and face", note.message)
 
         with fake_storage() as files:
             start = post(self.client, "/api/registration/upload-id/", {"side": "front", "content_type": "image/png", "size": 100})
@@ -296,10 +316,19 @@ class AccountsWithoutAFaceTests(FaceLoginCase):
 
     def test_template_from_another_engine_or_key_means_adding_the_id_again(self):
         User.objects.filter(pk=self.user.pk).update(face_model="some-other-engine")
-        self.assertEqual(self.password_step().json()["next"], "enroll_id")
+        self.assertEqual(self.password_step().json()["next"], "email_code")
         User.objects.filter(pk=self.user.pk).update(face_model="fake-faces")
         with self.settings(FACE_TEMPLATE_KEY="Q2hhbmdlZEtleUNoYW5nZWRLZXlDaGFuZ2VkS2V5ISE="):
-            self.assertEqual(self.password_step(Client()).json()["next"], "enroll_id")
+            other = Client()
+            self.assertEqual(self.password_step(other).json()["next"], "email_code")  # a lost key opens nothing
+            self.assertEqual(post(other, "/api/auth/enroll-id/", {"consent": True}).status_code, 409)
+
+    def test_a_warning_when_faces_are_sealed_with_a_key_made_from_secret_key(self):
+        from .apps import face_key_is_set
+        with self.settings(DEBUG=False, FACE_TEMPLATE_KEY=""):
+            self.assertEqual([w.id for w in face_key_is_set(None)], ["core.W001"])
+        with self.settings(DEBUG=False, FACE_TEMPLATE_KEY="some-key"):
+            self.assertEqual(face_key_is_set(None), [])
 
     @override_settings(PASSWORD_HASHERS=REAL_HASHERS)
     def test_passwords_use_argon2_and_old_hashes_are_upgraded_at_login(self):
@@ -335,7 +364,7 @@ class AdminPagesTests(FaceLoginCase):
         self.client.post(f"/admin-dashboard/users/{self.user.pk}/face-reset/")
         self.user.refresh_from_db()
         self.assertEqual((self.user.face_template, self.user.face_model, self.user.face_enrolled_at), (None, "", None))
-        self.assertEqual(self.password_step(Client()).json()["next"], "enroll_id")
+        self.assertEqual(self.password_step(Client()).json()["next"], "email_code")
 
     def test_add_edit_and_delete_user_with_name_parts(self):
         res = self.client.post("/admin-dashboard/users/new/", {

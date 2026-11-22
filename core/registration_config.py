@@ -51,10 +51,14 @@ SELFIE_FACE_MIN_SHARE = 0.15       # a face must fill this share of the camera f
 FACE_MAX_FAILED_SCANS = 3          # failed scans before the email-code fallback
 FACE_PAUSE_MINUTES = 15            # how long those failures count, and face scan stays paused
 FACE_UNUSABLE_SCANS_PER_SIGN_IN = 10
-FACE_LOGIN_EXEMPT_SUPERUSERS = True  # command-line admin accounts without an ID skip the face scan
+# False: administrators do the face scan like everyone else (they add an ID at first login).
+# They are the most powerful accounts, so a password alone must not be enough for them.
+FACE_LOGIN_EXEMPT_SUPERUSERS = False
 # Encrypts stored face templates. Set a dedicated value in production:
 #   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
-# Empty = derived from DJANGO_SECRET_KEY. Changing either makes people add their ID again.
+# Several keys may be listed, comma-separated: the first encrypts, all can decrypt. To replace
+# a key, list "<new>,<old>", run `python manage.py rotate_face_key`, then drop the old one.
+# Empty = derived from DJANGO_SECRET_KEY.
 FACE_TEMPLATE_KEY = os.environ.get("FACE_TEMPLATE_KEY", "")
 
 

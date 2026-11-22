@@ -1,6 +1,6 @@
 """
 Turn OCR lines into registration fields using a school's ID template
-(reuse_project/registration_config.py). An untuned template still works: anything that
+(core/registration_config.py). An untuned template still works: anything that
 cannot be found is left out, and the person types it.
 """
 import re

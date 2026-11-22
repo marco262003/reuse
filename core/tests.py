@@ -1,23 +1,32 @@
 """Run with:  python manage.py test"""
 import json
 import re
+import threading
+import time
+import unittest
 from datetime import timedelta
+from io import StringIO
+from unittest.mock import patch
 
 from django.core import mail
-from django.test import Client, TestCase
+from django.core.cache import cache
+from django.core.management import call_command
+from django.db import connection, transaction
+from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
 from . import services
 from .models import (
-    Borrowing, BorrowRequest, Item, ItemSubscription, Notification, NotificationType,
+    Borrowing, BorrowRequest, Delivery, DeliveryStatus, Item, ItemSubscription, Notification, NotificationType,
     PasswordResetCode, RequestStatus, User,
 )
+from .notifications import create_notification, deliver_one
 
 PASSWORD = "Strong@123"
 
 
-def post(client, url, data, method="post"):
-    return getattr(client, method)(url, data=json.dumps(data), content_type="application/json")
+def post(client, url, data, method="post", **extra):
+    return getattr(client, method)(url, data=json.dumps(data), content_type="application/json", **extra)
 
 
 def schedule(hours_from_now=2, length_hours=48):
@@ -69,6 +78,35 @@ class LoginPasswordTests(TestCase):
         self.assertTrue(user.is_email_verified)
         self.assertTrue(Notification.objects.filter(user=user, type=NotificationType.ACCOUNT_VERIFIED).exists())
 
+    @override_settings(BEHIND_PROXY=True, LOGIN_MAX_FAILURES=2)
+    def test_behind_ngrok_a_stranger_cannot_lock_the_owner_out(self):
+        user = make_user("lock@g.batstate-u.edu.ph", "+639174444444")
+        # ngrok adds the real address last; the stranger writes the owner's address in front of it.
+        stranger = {"HTTP_X_FORWARDED_FOR": "198.51.100.7, 203.0.113.9", "REMOTE_ADDR": "127.0.0.1"}
+        for _ in range(3):
+            res = post(self.client, "/api/auth/login/", {"email": user.email, "password": "wrong"}, **stranger)
+        self.assertEqual(res.status_code, 429)
+
+        owner = {"HTTP_X_FORWARDED_FOR": "198.51.100.7", "REMOTE_ADDR": "127.0.0.1"}
+        res = post(Client(), "/api/auth/login/", {"email": user.email, "password": PASSWORD}, **owner)
+        self.assertEqual(res.status_code, 200)
+
+    @override_settings(LOGIN_MAX_FAILURES=2)
+    def test_without_a_proxy_the_forwarded_header_is_ignored(self):
+        user = make_user("noproxy@g.batstate-u.edu.ph", "+639175555555")
+        for n in range(3):  # a new made-up address each time must not reset the count
+            res = post(self.client, "/api/auth/login/", {"email": user.email, "password": "wrong"},
+                       HTTP_X_FORWARDED_FOR=f"203.0.113.{n}")
+        self.assertEqual(res.status_code, 429)
+
+    def test_a_proxy_without_behind_proxy_set_is_reported_once(self):
+        from . import security
+        with patch.object(security, "_proxy_warning_shown", False), self.assertLogs("core.security", "WARNING") as logs:
+            self.client.get("/login/", HTTP_X_FORWARDED_FOR="203.0.113.9")
+            self.client.get("/login/", HTTP_X_FORWARDED_FOR="203.0.113.9")
+        self.assertEqual(len(logs.records), 1)
+        self.assertIn("DJANGO_BEHIND_PROXY=1", logs.output[0])
+
     def test_deactivated_account_cannot_log_in(self):
         user = make_user()
         user.is_active = False
@@ -79,6 +117,7 @@ class LoginPasswordTests(TestCase):
 
 class PasswordResetTests(TestCase):
     def setUp(self):
+        cache.clear()  # the per-address limit counts across tests: every test client is 127.0.0.1
         self.user = make_user()
 
     def test_full_reset_flow_with_cooldown(self):
@@ -88,7 +127,8 @@ class PasswordResetTests(TestCase):
         code = re.search(r"code is (\d{6})", mail.outbox[0].body).group(1)
 
         res = post(self.client, "/api/auth/reset/send-code/", {"identifier": self.user.email})
-        self.assertEqual(res.status_code, 429)  # 60-second cooldown enforced by the server
+        self.assertEqual(res.status_code, 200)  # the same answer as always, so it shows nothing...
+        self.assertEqual(len(mail.outbox), 1)  # ...but the 60-second cooldown means no second code
 
         res = post(self.client, "/api/auth/reset/change-password/", {"password": "New@12345", "confirm_password": "New@12345"})
         self.assertEqual(res.status_code, 403)  # cannot skip code verification
@@ -104,10 +144,35 @@ class PasswordResetTests(TestCase):
         self.user.refresh_from_db()
         self.assertTrue(self.user.check_password("New@12345"))
 
-    def test_unknown_contact_and_expired_code(self):
-        res = post(self.client, "/api/auth/reset/send-code/", {"identifier": "nobody@g.batstate-u.edu.ph"})
-        self.assertEqual(res.json()["message"], "Email or mobile number is not registered.")
+    def test_a_stranger_cannot_tell_who_is_registered(self):
+        known = post(self.client, "/api/auth/reset/send-code/", {"identifier": self.user.email})
+        unknown = post(self.client, "/api/auth/reset/send-code/", {"identifier": "nobody@g.batstate-u.edu.ph"})
+        self.assertEqual((unknown.status_code, unknown.json()), (known.status_code, known.json()))
+        self.assertEqual(len(mail.outbox), 1)
+        for phone in (self.user.mobile, "+639179999999"):
+            res = post(self.client, "/api/auth/reset/send-code/", {"identifier": phone})
+            self.assertEqual(res.json()["message"], "If this mobile number is registered, we sent a verification code to it.")
 
+        res = post(self.client, "/api/auth/reset/verify-code/", {"identifier": "nobody@g.batstate-u.edu.ph", "code": "123456"})
+        self.assertEqual((res.status_code, res.json()["message"]), (400, "Invalid or expired verification code."))
+
+    def test_a_failed_sms_answers_like_an_unregistered_number(self):
+        unknown = post(self.client, "/api/auth/reset/send-code/", {"identifier": "+639179999999"})
+        with patch("core.api_auth.send_sms", side_effect=RuntimeError("SMS service down")):
+            known = post(self.client, "/api/auth/reset/send-code/", {"identifier": self.user.mobile})
+        self.assertEqual((known.status_code, known.json()), (unknown.status_code, unknown.json()))
+        self.assertFalse(PasswordResetCode.objects.exists())  # nothing was sent, so they may ask again at once
+
+    @override_settings(RESET_MAX_SENDS_PER_IP_PER_HOUR=2)
+    def test_one_address_can_only_ask_for_a_few_codes_an_hour(self):
+        for n in range(2):
+            res = post(self.client, "/api/auth/reset/send-code/", {"identifier": f"+63917000000{n}"})
+            self.assertEqual(res.status_code, 200)
+        res = post(self.client, "/api/auth/reset/send-code/", {"identifier": self.user.email})
+        self.assertEqual(res.status_code, 429)
+        self.assertEqual(mail.outbox, [])
+
+    def test_expired_code(self):
         post(self.client, "/api/auth/reset/send-code/", {"identifier": self.user.email})
         code = re.search(r"code is (\d{6})", mail.outbox[0].body).group(1)
         PasswordResetCode.objects.update(expires_at=timezone.now() - timedelta(seconds=1))
@@ -353,6 +418,91 @@ class DueNotificationCommandTests(TestCase):
         self.assertEqual(Notification.objects.filter(type=NotificationType.DUE_SOON).count(), 1)
 
 
+class CommandSendsBeforeExitingTests(TestCase):
+    @override_settings(NOTIFY_IN_BACKGROUND=True)
+    def test_reminders_made_by_the_command_are_emailed_before_it_returns(self):
+        user = make_user()
+        admin = User.objects.create_superuser("admin@reuse.local", "Admin@12345", first_name="Admin", last_name="User")
+        item = Item.objects.create(name="Projector", category="av", total_qty=1, reserved_qty=1)
+        req = BorrowRequest.objects.create(
+            request_id="R90001", user=user, item=item, quantity=1, borrow_at=timezone.now(),
+            return_at=timezone.now() + timedelta(hours=3), reason="class_activity", status=RequestStatus.APPROVED,
+        )
+        services.confirm_pickup(req.pk, admin)
+
+        with self.captureOnCommitCallbacks(execute=True):
+            call_command("process_due_notifications", stdout=StringIO())
+        # The process exits right after: a send left to a background thread would be cut off.
+        self.assertEqual([m.to for m in mail.outbox], [[user.email]])
+        self.assertIn("Projector is due for return", mail.outbox[0].body)
+
+
+class EmailAndSmsDeliveryTests(TestCase):
+    """Email/SMS go out after the page answers; the scheduled command finishes any send that never happened."""
+
+    def setUp(self):
+        self.user = make_user()
+
+    def notify(self):
+        return create_notification(self.user, NotificationType.ITEM_AVAILABLE, "Projector is now available!",
+                                   channels=("web", "email"))
+
+    def test_email_is_recorded_as_pending_before_it_is_sent(self):
+        note = self.notify()  # the send waits for the commit, which never comes in this test
+        self.assertEqual(note.deliveries.get(channel="email").status, DeliveryStatus.PENDING)
+
+    def test_command_sends_an_email_that_was_never_sent(self):
+        note = self.notify()
+        Notification.objects.filter(pk=note.pk).update(created_at=timezone.now() - timedelta(minutes=10))
+        fresh = self.notify()  # its sender may still be on the way: leave it alone
+
+        call_command("process_due_notifications", stdout=StringIO())
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(note.deliveries.get(channel="email").status, DeliveryStatus.SENT)
+        self.assertEqual(fresh.deliveries.get(channel="email").status, DeliveryStatus.PENDING)
+
+    def test_an_email_another_sender_is_sending_is_not_sent_twice(self):
+        note = self.notify()
+        note.deliveries.filter(channel="email").update(attempts=1, attempted_at=timezone.now())
+        self.assertIsNone(deliver_one(note, "email"))
+        self.assertEqual(mail.outbox, [])
+
+    def test_two_retries_of_a_failed_email_send_it_once(self):
+        note = self.notify()
+        note.deliveries.filter(channel="email").update(status=DeliveryStatus.FAILED, attempts=1,
+                                                       attempted_at=timezone.now() - timedelta(minutes=20))
+        stale = Delivery.objects.get(notification=note, channel="email")
+        with patch("core.notifications.Delivery.objects.get_or_create", return_value=(stale, False)):
+            deliver_one(note, "email")
+            deliver_one(note, "email")  # a second command run that read the same failed row
+        self.assertEqual(len(mail.outbox), 1)
+
+
+@unittest.skipUnless(connection.vendor == "postgresql", "the sender thread needs committed rows")
+class BackgroundSendingTests(TransactionTestCase):
+    @override_settings(NOTIFY_IN_BACKGROUND=True)
+    def test_email_is_sent_off_the_request_thread(self):
+        user = make_user()
+        sent_on = []
+        done = threading.Event()
+
+        def fake_send_mail(*args, **kwargs):
+            sent_on.append(threading.current_thread())
+            done.set()
+
+        with patch("core.notifications.send_mail", fake_send_mail):
+            with transaction.atomic():
+                note = create_notification(user, NotificationType.ITEM_AVAILABLE, "Projector is now available!",
+                                           channels=("web", "email"))
+            self.assertTrue(done.wait(10), "the background sender never sent the email")
+        self.assertNotEqual(sent_on, [threading.current_thread()])
+        for _ in range(50):  # the sender saves the result right after sending
+            if note.deliveries.get(channel="email").status == DeliveryStatus.SENT:
+                break
+            time.sleep(0.1)
+        self.assertEqual(note.deliveries.get(channel="email").status, DeliveryStatus.SENT)
+
+
 class CustomAdminPagesTests(TestCase):
     def setUp(self):
         self.admin = User.objects.create_superuser(
@@ -401,10 +551,80 @@ class CustomAdminPagesTests(TestCase):
 
     def test_staff_login_redirects_to_custom_dashboard(self):
         self.client.logout()
-        response = self.client.post(
+        login = lambda client: client.post(
             "/api/auth/login/",
             data=json.dumps({"email": "admin@reuse.com", "password": "Admin@1234"}),
             content_type="application/json",
         )
+        # A password alone never finishes an administrator's login: the face step comes next.
+        response = login(self.client)
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["redirect"], "/admin-dashboard/")
+        self.assertEqual(response.json()["next"], "email_code")  # the emailed code, then the school ID
+        self.assertEqual(self.client.get("/admin-dashboard/").status_code, 302)
+        # Once signed in, an administrator lands on the custom dashboard.
+        with self.settings(FACE_LOGIN_EXEMPT_SUPERUSERS=True):
+            self.assertEqual(login(Client()).json()["redirect"], "/admin-dashboard/")
+
+    def test_rejecting_with_the_longest_reason_and_item_name_is_saved_and_notified(self):
+        item = Item.objects.create(name="P" * 150, category="av", total_qty=3)  # the longest name allowed
+        borrower = Client()
+        borrower.force_login(make_user())
+        self.assertEqual(post(borrower, "/api/requests/", request_payload(item)).status_code, 201)
+        req = BorrowRequest.objects.get()
+        reason = "r" * 400  # the form stops at 300, a hand-made request does not
+        self.client.post(f"/admin-dashboard/requests/{req.pk}/reject/", {"rejection_reason": reason})
+        req.refresh_from_db()
+        self.assertEqual((req.status, req.rejection_reason), ("rejected", reason[:300]))
+        note = Notification.objects.get(request=req)
+        self.assertTrue(note.message.endswith(f"Reason: {reason[:300]}."))
+
+    def test_django_admin_cannot_type_over_reserved_or_borrowed_units(self):
+        item = Item.objects.create(name="Projector", category="av", total_qty=3)
+        page = self.client.get(f"/admin/core/item/{item.pk}/change/")
+        self.assertEqual(page.status_code, 200)
+        self.assertNotContains(page, 'name="reserved_qty"')
+        self.assertNotContains(page, 'name="borrowed_qty"')
+
+
+@unittest.skipUnless(connection.vendor == "postgresql", "needs row locks")
+class ItemEditDuringApprovalTests(TransactionTestCase):
+    """An item edit saved at the same moment as an approval must keep the approval's reservation."""
+
+    def setUp(self):
+        self.admin = User.objects.create_superuser("admin@reuse.com", "Admin@1234", first_name="R", last_name="A")
+        self.item = Item.objects.create(name="Projector", category="av", total_qty=3)
+        self.staff = Client()
+        self.staff.force_login(self.admin)
+
+    def edit_while_an_approval_holds_the_row(self, url, form):
+        """Another transaction locks the row and reserves 1 unit; the edit arrives before it commits."""
+        def edit():
+            try:
+                self.staff.post(url, form)
+            finally:
+                connection.close()
+
+        worker = threading.Thread(target=edit)
+        with transaction.atomic():
+            Item.objects.select_for_update().get(pk=self.item.pk)
+            Item.objects.filter(pk=self.item.pk).update(reserved_qty=1)
+            worker.start()
+            time.sleep(0.5)  # let the edit reach the row before the approval commits
+        worker.join(10)
+        self.item.refresh_from_db()
+        self.assertEqual((self.item.name, self.item.reserved_qty), ("Projector HD", 1))
+
+    def test_manage_items_page(self):
+        self.edit_while_an_approval_holds_the_row("/admin-dashboard/items/save/", {
+            "item_id": self.item.pk, "name": "Projector HD", "category": "av", "condition": "good",
+            "total_qty": "3", "repair_qty": "0",
+        })
+
+    def test_django_admin(self):
+        added = timezone.localtime(self.item.date_added)
+        self.edit_while_an_approval_holds_the_row(f"/admin/core/item/{self.item.pk}/change/", {
+            "name": "Projector HD", "description": "", "category": "av", "condition": "good", "image_url": "",
+            "pickup_return_area": self.item.pickup_return_area, "total_qty": "3", "reserved_qty": "0",
+            "borrowed_qty": "0", "repair_qty": "0", "date_added_0": added.strftime("%Y-%m-%d"),
+            "date_added_1": added.strftime("%H:%M:%S"), "is_active": "on", "_save": "Save",
+        })

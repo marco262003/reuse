@@ -85,6 +85,7 @@ INSTALLED_APPS = [
 
 # --- Middleware ---------------------------------------------------------------
 MIDDLEWARE = [
+    "core.security.real_client_address",
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -179,6 +180,22 @@ STORAGES = {
 
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
+# Django serves uploaded photos itself only with DEBUG on. DJANGO_SERVE_MEDIA=1 keeps that
+# with DEBUG off, for a demo shared through a tunnel such as ngrok. A real server should
+# serve /media/ from the web server or object storage instead.
+SERVE_MEDIA = DEBUG or os.environ.get("DJANGO_SERVE_MEDIA", "0") == "1"
+# DJANGO_BEHIND_PROXY=1 only when the site is reached through exactly one proxy such as ngrok.
+# Without a proxy it must stay off, or any visitor could pick their own address with a header.
+BEHIND_PROXY = os.environ.get("DJANGO_BEHIND_PROXY", "0") == "1"
+
+# Errors always reach the terminal, also with DEBUG off (Django would otherwise only email them).
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"console": {"class": "logging.StreamHandler"}},
+    "root": {"handlers": ["console"], "level": "WARNING"},
+    "loggers": {"django.request": {"handlers": ["console"], "level": "ERROR", "propagate": False}},
+}
 
 
 # --- Sessions and CSRF ---------------------------------------------------------
@@ -207,7 +224,15 @@ DEFAULT_FROM_EMAIL = os.environ.get(
     "REUSE <no-reply@reuse.local>",
 )
 
-if os.environ.get("MAILJET_API_KEY"):
+if os.environ.get("EMAILJS_SERVICE_ID"):
+    # EmailJS over HTTPS: sends with the email account connected in EmailJS (core/emailjs_backend.py).
+    # Its template must use {{to_email}}, {{subject}} and {{message}}; see README.
+    EMAIL_BACKEND = "core.emailjs_backend.EmailJSBackend"
+    EMAILJS_SERVICE_ID = os.environ["EMAILJS_SERVICE_ID"]
+    EMAILJS_TEMPLATE_ID = os.environ.get("EMAILJS_TEMPLATE_ID", "")
+    EMAILJS_PUBLIC_KEY = os.environ.get("EMAILJS_PUBLIC_KEY", "")
+    EMAILJS_PRIVATE_KEY = os.environ.get("EMAILJS_PRIVATE_KEY", "")
+elif os.environ.get("MAILJET_API_KEY"):
     # Mailjet over HTTPS (port 443): works on networks that block the email ports.
     EMAIL_BACKEND = "anymail.backends.mailjet.EmailBackend"
     ANYMAIL = {
@@ -216,6 +241,7 @@ if os.environ.get("MAILJET_API_KEY"):
     }
 elif os.environ.get("EMAIL_HOST"):
     EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+    EMAIL_TIMEOUT = 20  # seconds; Django's default waits forever and would freeze the background sender
     EMAIL_HOST = os.environ["EMAIL_HOST"]
     EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "587"))
     EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
@@ -237,15 +263,23 @@ TEXTBEE_BASE_URL = os.environ.get("TEXTBEE_BASE_URL", "https://api.textbee.dev/a
 # --- ID-first registration and face login ------------------------------------------
 # Every tunable value (thresholds, retries, file limits, session lengths, ID templates)
 # lives in registration_config.py.
-from .registration_config import *  # noqa: E402,F401,F403
+from core.registration_config import *  # noqa: E402,F401,F403
 
 
 # --- REUSE business rules -----------------------------------------------------
 RESET_CODE_TTL_SECONDS = 10 * 60
 RESET_RESEND_COOLDOWN_SECONDS = 60
 RESET_MAX_SENDS_PER_HOUR = 5
+RESET_MAX_SENDS_PER_IP_PER_HOUR = 10  # code requests from one visitor, for any account
 RESET_MAX_ATTEMPTS = 5
 
 EMAIL_VERIFY_MAX_AGE_SECONDS = 3 * 24 * 60 * 60
 LOGIN_MAX_FAILURES = 10
 DUE_SOON_HOURS = 24
+# Email/SMS are sent on a background thread so admin pages don't wait for them. Tests send
+# them straight away, so they can check the result.
+NOTIFY_IN_BACKGROUND = "test" not in sys.argv
+# How long after the requested borrow time a request may still be approved or picked up.
+# After that, process_due_notifications closes it: a pending request is declined and an
+# approved reservation is canceled, so its units go back into stock.
+PICKUP_GRACE_HOURS = 24

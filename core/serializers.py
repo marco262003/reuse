@@ -1,4 +1,7 @@
 """Turn model objects into the dictionaries the frontend expects."""
+from datetime import timedelta
+
+from django.conf import settings
 from django.utils import timezone
 
 from .models import BorrowingStatus, NotificationType, RequestStatus
@@ -65,12 +68,18 @@ def request_dict(req):
 
 
 def borrowing_status(borrowing):
-    """Outstanding items are Overdue or Due Soon; this is recalculated on every request."""
+    """
+    Outstanding items are Overdue, Due Soon (inside DUE_SOON_HOURS, the same window as the
+    reminder and the admin pages) or Active. Recalculated on every request.
+    """
     if borrowing.status == BorrowingStatus.RETURNED:
         return "returned", "Returned"
-    if borrowing.due_at < timezone.now():
+    now = timezone.now()
+    if borrowing.due_at < now:
         return "overdue", "Overdue"
-    return "due_soon", "Due Soon"
+    if borrowing.due_at <= now + timedelta(hours=settings.DUE_SOON_HOURS):
+        return "due_soon", "Due Soon"
+    return "active", "Active"
 
 
 def borrowing_dict(borrowing):

@@ -61,7 +61,7 @@ def complete(request, user):
     """Turn the pending sign-in into a real login and say where to go."""
     request.session.pop(SESSION_KEY, None)
     login(request, user)  # rotates the session id
-    return "/admin-dashboard/" if user.is_superuser else "/dashboard/"
+    return "/admin-dashboard/" if user.is_staff else "/dashboard/"
 
 
 def has_usable_template(user):
@@ -87,12 +87,14 @@ def attempts_left(user):
     return max(0, settings.FACE_MAX_FAILED_SCANS - failed_scans(user))
 
 
-def next_step(user):
+def next_step(request, user):
     """What someone with a correct password must do next: done, enroll_id, email_code or face_scan."""
     if not has_usable_template(user):
         if user.is_superuser and settings.FACE_LOGIN_EXEMPT_SUPERUSERS:
             return "done"
-        return "enroll_id"
+        # A new face only after the emailed code: a password alone (or a lost FACE_TEMPLATE_KEY)
+        # must never let someone put in their own face and then pass every scan.
+        return "enroll_id" if request.session[SESSION_KEY].get("inbox_ok") else "email_code"
     return "face_scan" if attempts_left(user) else "email_code"
 
 
@@ -121,6 +123,8 @@ def _decode_frame(data_url):
     try:
         image = Image.open(io.BytesIO(base64.b64decode(body, validate=True)))
         if image.format not in ("JPEG", "PNG"):
+            return None
+        if image.width * image.height > 4 * MAX_FRAME_SIDE ** 2:  # the browser sends 480 px wide frames
             return None
         image = image.convert("RGB")
         image.thumbnail((MAX_FRAME_SIDE, MAX_FRAME_SIDE))
@@ -251,9 +255,13 @@ def check_code(request, user, code):
     if not PasswordResetCode.objects.filter(pk=row.pk, consumed=False).update(consumed=True):
         return False  # used a split second earlier
     record(Kind.EMAIL_CODE, Outcome.SUCCESS, user=user, ip=ip)
+    request.session[SESSION_KEY] = {**request.session[SESSION_KEY], "inbox_ok": True}  # this sign-in only
     create_notification(
         user, NotificationType.SIGN_IN_ALERT,
-        "A sign-in to your account used an email code instead of a face scan. If this wasn't you, change your password.",
+        "A sign-in to your account used an email code instead of a face scan. If this wasn't you, change your password."
+        if has_usable_template(user) else
+        "A sign-in code was used to add a school ID and face to your account. "
+        "If this wasn't you, change your password and contact an administrator.",
         channels=("web", "email"),
     )
     return True

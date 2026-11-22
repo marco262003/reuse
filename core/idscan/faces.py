@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
-from cryptography.fernet import Fernet, InvalidToken
+from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 
@@ -96,15 +96,34 @@ def similarity(a, b):
 # ---------------------------------------------------------------------------
 # Templates are encrypted before they are stored
 # ---------------------------------------------------------------------------
-def _fernet():
-    key = settings.FACE_TEMPLATE_KEY
-    if not key:
+def _keys():
+    """
+    FACE_TEMPLATE_KEY may list several keys separated by commas: the first encrypts, every
+    one of them can decrypt. That is how a key is replaced (see the rotate_face_key command).
+    Empty = one key derived from SECRET_KEY.
+    """
+    keys = [key.strip() for key in str(settings.FACE_TEMPLATE_KEY or "").split(",") if key.strip()]
+    if not keys:
         digest = hashlib.sha256(f"face-template:{settings.SECRET_KEY}".encode()).digest()
-        key = base64.urlsafe_b64encode(digest)
+        keys = [base64.urlsafe_b64encode(digest).decode()]
+    return keys
+
+
+def _fernet():
     try:
-        return Fernet(key)
+        return MultiFernet([Fernet(key) for key in _keys()])
     except ValueError as exc:
         raise ImproperlyConfigured("FACE_TEMPLATE_KEY must be a key made by Fernet.generate_key().") from exc
+
+
+def rotate(blob):
+    """Re-encrypt a stored template with the first key. None when no configured key can read it."""
+    if not blob:
+        return None
+    try:
+        return _fernet().rotate(bytes(blob))
+    except InvalidToken:
+        return None
 
 
 def seal(vector):

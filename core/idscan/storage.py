@@ -37,7 +37,10 @@ def _make_client(endpoint_url, region):
         config=Config(
             signature_version="s3v4", connect_timeout=5, read_timeout=20,
             retries={"max_attempts": 2, "mode": "standard"},
-            s3={"addressing_style": "path"} if endpoint_url else None,
+            # Amazon S3: "virtual" gives the browser the bucket's regional address
+            # (bucket.s3.<region>.amazonaws.com). The default global address answers a new
+            # bucket's uploads with a 307 redirect for hours, which the browser upload can't rely on.
+            s3={"addressing_style": "path"} if endpoint_url else {"addressing_style": "virtual"},
         ),
         **extra,
     )

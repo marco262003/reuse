@@ -61,11 +61,11 @@ def verify_email(request, token):
 
 
 def _app_page(template):
+    # Staff may use the borrower side too ("User View"). The safeguard against handling
+    # their own transactions lives in services.py.
     @login_required
     @ensure_csrf_cookie
     def view(request):
-        if request.user.is_staff:
-            return redirect("staff_dashboard")
         return render(request, template, {"categories": Category.choices})
 
     return view

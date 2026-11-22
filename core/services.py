@@ -5,11 +5,12 @@ site go through exactly the same code. Views stay thin; the database stays consi
 import logging
 from datetime import date, datetime, timedelta
 
+from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
 from .models import (
-    AuditLog, Borrowing, BorrowingStatus, BorrowRequest, Item, ItemSubscription,
+    AuditLog, Borrowing, BorrowingStatus, BorrowRequest, Condition, Item, ItemSubscription,
     NotificationType, Reason, RequestStatus, next_public_id,
 )
 from .notifications import create_notification
@@ -192,7 +193,7 @@ def cancel_request(user, request_id):
     return req
 
 
-def _release_reservation(req, actor):
+def _release_reservation(req, actor, message=None, action="reservation_canceled"):
     item = Item.objects.select_for_update().get(pk=req.item_id)
     was_available = item.available_qty
     item.reserved_qty = max(0, item.reserved_qty - req.quantity)
@@ -200,10 +201,10 @@ def _release_reservation(req, actor):
     req.status = RequestStatus.CANCELED
     req.canceled_at = timezone.now()
     req.save()
-    audit(actor, "reservation_canceled", req, {"released": req.quantity})
+    audit(actor, action, req, {"released": req.quantity})
     create_notification(
         req.user, NotificationType.RESERVATION_CANCELED,
-        f"Your reservation for {item.name} has been canceled.", request=req,
+        message or f"Your reservation for {item.name} has been canceled.", request=req,
     )
     item_stock_changed(item, was_available)
 
@@ -211,12 +212,41 @@ def _release_reservation(req, actor):
 # ---------------------------------------------------------------------------
 # Admin actions (used by the Django admin site; the separate admin app can call them too)
 # ---------------------------------------------------------------------------
+OWN_TRANSACTION = "You can't {action} your own request. Another administrator has to do it."
+
+
+def _past_grace(req, now=None):
+    """True once the requested borrow time is more than PICKUP_GRACE_HOURS ago."""
+    return req.borrow_at + timedelta(hours=settings.PICKUP_GRACE_HOURS) < (now or timezone.now())
+
+
+def _require_active(req, item, then=""):
+    """Archived items and deactivated accounts are never lent out."""
+    if not item.is_active:
+        raise ServiceError(f"{item.name} is archived, so it can't be lent. {then}".strip(), status=409)
+    if not req.user.is_active:
+        raise ServiceError(f"{req.user.full_name}'s account is deactivated. {then}".strip(), status=409)
+
+
+def _refuse_own(owner_id, actor, action):
+    """An administrator who also borrows never decides on, hands over or checks in their own items."""
+    if getattr(actor, "pk", None) is not None and actor.pk == owner_id:
+        raise ServiceError(OWN_TRANSACTION.format(action=action), status=403, code="own_transaction")
+
+
 def approve_request(request_pk, actor):
     with transaction.atomic():
         req = BorrowRequest.objects.select_for_update().get(pk=request_pk)
+        _refuse_own(req.user_id, actor, "approve")
         if req.status != RequestStatus.PENDING:
             raise ServiceError(f"{req.request_id} is not pending.", status=409)
+        if _past_grace(req):
+            raise ServiceError(
+                f"The borrow time for {req.request_id} has passed. Reject it, or ask the borrower for a new request.",
+                status=409,
+            )
         item = Item.objects.select_for_update().get(pk=req.item_id)
+        _require_active(req, item)
         if item.available_qty < req.quantity:
             raise ServiceError(f"Not enough available units of {item.name} for {req.request_id}.", status=409)
         item.reserved_qty += req.quantity
@@ -234,17 +264,18 @@ def approve_request(request_pk, actor):
 
 
 def reject_request(request_pk, actor, reason):
-    reason = (reason or "").strip()
+    reason = (reason or "").strip()[:300]  # the same text in the record, the audit log and the message
     if not reason:
         raise ServiceError("A rejection reason is required.")
     with transaction.atomic():
         req = BorrowRequest.objects.select_for_update().get(pk=request_pk)
+        _refuse_own(req.user_id, actor, "reject")
         if req.status != RequestStatus.PENDING:
             raise ServiceError(f"{req.request_id} is not pending.", status=409)
         req.status = RequestStatus.REJECTED
-        req.rejection_reason = reason[:300]
+        req.rejection_reason = reason
         req.save()
-        audit(actor, "request_rejected", req, {"reason": reason[:300]})
+        audit(actor, "request_rejected", req, {"reason": reason})
         create_notification(
             req.user, NotificationType.REQUEST_REJECTED,
             f"Your request for {req.item.name} has been declined. Reason: {reason}.", request=req,
@@ -265,9 +296,11 @@ def confirm_pickup(request_pk, actor):
     """The borrowing (and its B-ID) exists only after the item is physically handed over."""
     with transaction.atomic():
         req = BorrowRequest.objects.select_for_update().get(pk=request_pk)
+        _refuse_own(req.user_id, actor, "confirm the pickup for")
         if req.status != RequestStatus.APPROVED:
             raise ServiceError(f"{req.request_id} is not an approved reservation.", status=409)
         item = Item.objects.select_for_update().get(pk=req.item_id)
+        _require_active(req, item, then="Cancel the reservation instead.")
         item.reserved_qty = max(0, item.reserved_qty - req.quantity)
         item.borrowed_qty += req.quantity
         item.times_borrowed += 1
@@ -284,8 +317,11 @@ def confirm_pickup(request_pk, actor):
 
 def confirm_return(borrowing_pk, actor, condition=None, repair_qty=0):
     """Close the borrowing, restore stock, update condition, and tell the user."""
+    if condition and condition not in Condition.values:
+        raise ServiceError("Select a valid condition for the returned item.")
     with transaction.atomic():
         borrowing = Borrowing.objects.select_for_update().get(pk=borrowing_pk)
+        _refuse_own(borrowing.user_id, actor, "confirm the return of")
         if borrowing.status != BorrowingStatus.ACTIVE:
             raise ServiceError(f"{borrowing.borrowing_id} was already returned.", status=409)
         item = Item.objects.select_for_update().get(pk=borrowing.item_id)
@@ -307,3 +343,65 @@ def confirm_return(borrowing_pk, actor, condition=None, repair_qty=0):
         )
         item_stock_changed(item, was_available)
     return borrowing
+
+
+# ---------------------------------------------------------------------------
+# Housekeeping (process_due_notifications, account deactivation)
+# ---------------------------------------------------------------------------
+def close_open_requests(user, actor):
+    """
+    When an account is deactivated: cancel its pending requests and release its reservations,
+    so no stock stays locked for someone who can no longer borrow. Items already picked up
+    are not touched; they still have to come back.
+    """
+    canceled = released = 0
+    with transaction.atomic():
+        for req in BorrowRequest.objects.select_for_update().filter(user=user, status=RequestStatus.PENDING):
+            req.status = RequestStatus.CANCELED
+            req.canceled_at = timezone.now()
+            req.save()
+            audit(actor, "request_canceled_account_deactivated", req)
+            canceled += 1
+        for req in BorrowRequest.objects.select_for_update().filter(user=user, status=RequestStatus.APPROVED):
+            _release_reservation(req, actor, action="reservation_canceled_account_deactivated")
+            released += 1
+    return canceled, released
+
+
+def expire_stale_requests(now=None):
+    """
+    Close requests whose borrow time passed more than PICKUP_GRACE_HOURS ago: pending ones are
+    declined (nobody reviewed them in time) and approved ones are canceled (nobody picked them
+    up), which returns the reserved units to stock. Returns (declined, released).
+    """
+    now = now or timezone.now()
+    cutoff = now - timedelta(hours=settings.PICKUP_GRACE_HOURS)
+    declined = released = 0
+    stale_pending = BorrowRequest.objects.filter(status=RequestStatus.PENDING, borrow_at__lt=cutoff)
+    for pk in stale_pending.values_list("pk", flat=True):
+        with transaction.atomic():
+            req = BorrowRequest.objects.select_for_update().select_related("item").get(pk=pk)
+            if req.status != RequestStatus.PENDING:
+                continue
+            req.status = RequestStatus.REJECTED
+            req.rejection_reason = "It wasn't reviewed before the borrow time"
+            req.save()
+            audit(None, "request_expired", req)
+            create_notification(
+                req.user, NotificationType.REQUEST_REJECTED,
+                f"Your request for {req.item.name} was closed because it wasn't reviewed before the borrow time. "
+                "You can send a new request.", request=req,
+            )
+            declined += 1
+    stale_approved = BorrowRequest.objects.filter(status=RequestStatus.APPROVED, borrow_at__lt=cutoff)
+    for pk in stale_approved.values_list("pk", flat=True):
+        with transaction.atomic():
+            req = BorrowRequest.objects.select_for_update().select_related("item").get(pk=pk)
+            if req.status != RequestStatus.APPROVED:
+                continue
+            _release_reservation(
+                req, None, action="reservation_expired",
+                message=f"Your reservation for {req.item.name} was canceled because it wasn't picked up in time.",
+            )
+            released += 1
+    return declined, released

@@ -3,27 +3,38 @@ Run every 10-15 minutes (cron / Task Scheduler):
 
     python manage.py process_due_notifications
 
-Creates "due soon" and "overdue" notifications (once each), retries
-email/SMS deliveries that failed, and removes sign-ups that were never finished.
+Creates "due soon" and "overdue" notifications (once each), closes requests whose
+borrow time passed more than PICKUP_GRACE_HOURS ago (so reserved units go back into
+stock), retries email/SMS deliveries that failed or were never sent, and removes sign-ups that were never finished.
 """
 from datetime import timedelta
 
 from django.conf import settings
 from django.core.management.base import BaseCommand
+from django.db.models import Q
 from django.utils import timezone
 
 from core.models import Borrowing, BorrowingStatus, Delivery, DeliveryStatus, NotificationType
-from core.notifications import create_notification, deliver_one
+from core.notifications import STUCK_AFTER, create_notification, deliver_one
 from core.registration import purge_expired_drafts
+from core.services import expire_stale_requests
 
 
 class Command(BaseCommand):
     help = "Create due-soon / overdue notifications and retry failed deliveries."
 
     def handle(self, *args, **options):
+        # No page waits here, and a background send would be cut off when this process exits.
+        settings.NOTIFY_IN_BACKGROUND = False
         now = timezone.now()
         soon = now + timedelta(hours=settings.DUE_SOON_HOURS)
         created = 0
+
+        declined, released = expire_stale_requests(now)
+        if declined or released:
+            self.stdout.write(
+                f"{declined} unreviewed request(s) closed, {released} unclaimed reservation(s) released."
+            )
 
         active = Borrowing.objects.filter(status=BorrowingStatus.ACTIVE).select_related("user", "item")
         for b in active:
@@ -45,10 +56,15 @@ class Command(BaseCommand):
             created += 1 if note else 0
 
         retried = 0
-        failed = Delivery.objects.filter(status=DeliveryStatus.FAILED, attempts__lt=3).select_related("notification__user")
-        for delivery in failed:
-            deliver_one(delivery.notification, delivery.channel)
-            retried += 1
+        # Pending this long means the background send was lost (server restart). One that is
+        # being sent right now is skipped by deliver_one, so nothing goes out twice.
+        retry = Delivery.objects.filter(
+            Q(status=DeliveryStatus.FAILED) | Q(status=DeliveryStatus.PENDING, notification__created_at__lt=now - STUCK_AFTER),
+            attempts__lt=3,
+        ).select_related("notification__user")
+        for delivery in retry:
+            if deliver_one(delivery.notification, delivery.channel):
+                retried += 1
 
         self.stdout.write(self.style.SUCCESS(f"{created} reminder(s) created, {retried} delivery retry(ies)."))
 

@@ -32,10 +32,10 @@ from .sms import SMSNotConfigured, send_sms
 log = logging.getLogger(__name__)
 
 VERIFY_SALT = "reuse-email-verify"
-NOT_REGISTERED = "Email or mobile number is not registered."
 INVALID_CODE = "Invalid or expired verification code."
 BAD_LOGIN = "Email or password is incorrect."
 FACE_PAUSED = "We couldn't confirm it's you with the camera, so we sent a sign-in code to your school email."
+ENROLL_CODE = "To add your school ID, first enter the code we sent to your school email."
 FACE_MESSAGES = {
     "not_confirmed": "We couldn't confirm it's you. Follow the prompts in good light and try again.",
     "no_face": "We couldn't see your face in every step. Keep your face in the frame and don't turn too far.",
@@ -166,7 +166,7 @@ def _sign_in_again():
 
 def _next_step(request, user):
     """Tell the browser what this pending sign-in needs next."""
-    step = face_login.next_step(user)
+    step = face_login.next_step(request, user)
     if step == "done":
         return ok({"redirect": face_login.complete(request, user)})
     if step == "email_code":
@@ -174,7 +174,7 @@ def _next_step(request, user):
             face_login.send_code(user)  # no new email when one was sent a moment ago
         except ServiceError as exc:
             return service_fail(exc)
-        return ok({"next": step, "message": FACE_PAUSED})
+        return ok({"next": step, "message": FACE_PAUSED if face_login.has_usable_template(user) else ENROLL_CODE})
     return ok({"next": step, "attempts_left": face_login.attempts_left(user)})
 
 
@@ -183,7 +183,7 @@ def face_scan(request):
     user = face_login.pending_user(request)
     if not user:
         return _sign_in_again()
-    if face_login.next_step(user) != "face_scan":
+    if face_login.next_step(request, user) != "face_scan":
         return _next_step(request, user)
     return ok(face_login.start_challenge(request, user))
 
@@ -193,7 +193,7 @@ def face_verify(request):
     user = face_login.pending_user(request)
     if not user:
         return _sign_in_again()
-    if face_login.next_step(user) != "face_scan":
+    if face_login.next_step(request, user) != "face_scan":
         return _next_step(request, user)
     frames = request.data.get("frames")
     if not isinstance(frames, list) or not frames:
@@ -226,6 +226,14 @@ def enroll_id(request):
     user = face_login.pending_user(request)
     if not user:
         return _sign_in_again()
+    if face_login.next_step(request, user) != "enroll_id":
+        # Only an account with no usable face, after the emailed code in this sign-in, may add one.
+        # Otherwise a correct password alone could swap in someone else's face and pass the scan.
+        # To replace a face, an administrator uses "Reset face login" first.
+        if not face_login.has_usable_template(user):
+            return fail(ENROLL_CODE, 409, next="email_code")
+        return fail("This account already has a face on file. Ask an administrator to reset it.", 409,
+                    code="already_enrolled")
     try:
         registration.enroll(request, user, request.data.get("consent"))
     except ServiceError as exc:
@@ -238,8 +246,6 @@ def login_code_send(request):
     user = face_login.pending_user(request)
     if not user:
         return _sign_in_again()
-    if not face_login.has_usable_template(user):
-        return fail("Add your school ID first.", 409, next="enroll_id")
     try:
         wait = face_login.send_code(user)
     except ServiceError as exc:
@@ -260,8 +266,10 @@ def login_code_verify(request):
     code = str(request.data.get("code") or "").strip()
     if not code:
         return fail("Please fill out the required fields.", errors={"code": v.REQUIRED})
-    if not face_login.has_usable_template(user) or not face_login.check_code(request, user, code):
+    if not face_login.check_code(request, user, code):
         return fail(INVALID_CODE, 400, errors={"code": INVALID_CODE})
+    if not face_login.has_usable_template(user):
+        return _next_step(request, user)  # the code proved the inbox: now the school ID, then a face scan
     return ok({"redirect": face_login.complete(request, user)})
 
 
@@ -310,21 +318,32 @@ def _send_reset_code(user, channel, code):
 
 @api_view(["POST"], auth=False)
 def reset_send_code(request):
+    # Counted per visitor before anything else, so no one can try many numbers or spam SMS.
+    key = f"reset-send:{request.META.get('REMOTE_ADDR', '?')}"
+    cache.add(key, 0, 3600)
+    if cache.incr(key) > settings.RESET_MAX_SENDS_PER_IP_PER_HOUR:
+        return fail("Too many codes requested. Please try again later.", 429, retry_after=3600)
+
     channel, user, err = _find_user(request.data.get("identifier"))
     if err:
         return fail(err, errors={"identifier": err})
+    # The same answer whether or not the account exists, and when no new code is sent.
+    sent = ok({
+        "channel": channel,
+        "cooldown": settings.RESET_RESEND_COOLDOWN_SECONDS,
+        "message": f"If this {'email address' if channel == 'email' else 'mobile number'} is registered, "
+                   "we sent a verification code to it.",
+    })
     if not user:
-        return fail(NOT_REGISTERED, 404, errors={"identifier": NOT_REGISTERED})
+        return sent
 
     now = timezone.now()
     recent = PasswordResetCode.objects.filter(user=user, purpose="reset", created_at__gte=now - timedelta(hours=1))
     last = recent.first()  # newest first
-    if last:
-        wait = settings.RESET_RESEND_COOLDOWN_SECONDS - (now - last.created_at).total_seconds()
-        if wait > 0:
-            return fail("Please wait before requesting another code.", 429, retry_after=int(wait) + 1)
+    if last and (now - last.created_at).total_seconds() < settings.RESET_RESEND_COOLDOWN_SECONDS:
+        return sent
     if recent.count() >= settings.RESET_MAX_SENDS_PER_HOUR:
-        return fail("Too many codes requested. Please try again later.", 429, retry_after=3600)
+        return sent
 
     code = f"{secrets.randbelow(10 ** 6):06d}"
     record = PasswordResetCode.objects.create(
@@ -334,16 +353,11 @@ def reset_send_code(request):
     try:
         _send_reset_code(user, channel, code)
     except Exception:  # noqa: BLE001
+        # Answered like an unknown account, or an outage would show who is registered.
+        # The code is deleted, so the person may ask again at once.
         log.exception("Could not send reset code to user %s", user.pk)
         record.delete()
-        return fail("We couldn't send the code. Please try again in a moment.", 503)
-
-    where = "your school email" if channel == "email" else "your mobile number"
-    return ok({
-        "channel": channel,
-        "cooldown": settings.RESET_RESEND_COOLDOWN_SECONDS,
-        "message": f"We sent a verification code to {where}.",
-    })
+    return sent
 
 
 @api_view(["POST"], auth=False)
@@ -361,10 +375,9 @@ def reset_verify_code(request):
     channel, user, err = _find_user(identifier)
     if err:
         return fail(err, errors={"identifier": err})
-    if not user:
-        return fail(NOT_REGISTERED, 404, errors={"identifier": NOT_REGISTERED})
-
     invalid = fail(INVALID_CODE, 400, errors={"code": INVALID_CODE})
+    if not user:
+        return invalid  # the same as a wrong code: this step doesn't reveal who is registered either
     record = PasswordResetCode.objects.filter(user=user, purpose="reset", consumed=False).first()
     if not record or record.expires_at < timezone.now() or record.attempts >= settings.RESET_MAX_ATTEMPTS:
         return invalid

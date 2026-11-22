@@ -17,18 +17,29 @@ python manage.py check
 python manage.py migrate            # creates application tables
 python manage.py fetch_face_models  # downloads the two face model files (about 39 MB), once
 python manage.py test
-python manage.py create_reuse_admin # creates admin@reuse.com / admin123 only if absent
+python manage.py create_reuse_admin # set REUSE_ADMIN_PASSWORD in .env first; creates admin@reuse.com only if absent
 python manage.py runserver
 ```
 
-Open http://127.0.0.1:8000/ . The custom staff dashboard is at `/admin-dashboard/`; the Django built-in admin is also available at `/admin/`.
-Without SMTP configuration, verification links, reset codes and sign-in codes print in the terminal running `runserver`. For PostgreSQL setup commands, follow `POSTGRES_SETUP.md`. Demo sample records are optional and can be created with `python manage.py seed_demo`.
+Open http://127.0.0.1:8000/ . The custom staff dashboard is at `/admin-dashboard/`; the Django built-in admin is also available at `/admin/` (it uses the same REUSE login, password and face scan).
+Without email configuration (see [Sending email](#sending-email)), verification links, reset codes and sign-in codes print in the terminal running `runserver`. For PostgreSQL setup commands, follow `POSTGRES_SETUP.md`. Demo sample records are optional and can be created with `python manage.py seed_demo`.
 
 `runserver` is the only command you need. During development it also holds uploaded ID photos itself, in memory, so there is no second server to start.
 
+### Sharing it through ngrok
+
+Turn debug mode off whenever the site is reachable from the internet, so a server error never shows a debug page to a visitor. Add your ngrok address to `DJANGO_ALLOWED_HOSTS`, `DJANGO_CSRF_TRUSTED_ORIGINS` and `SITE_URL` in `.env`, then run:
+
+```bash
+DJANGO_DEBUG=0 DJANGO_SERVE_MEDIA=1 DJANGO_BEHIND_PROXY=1 python manage.py runserver --insecure 127.0.0.1:8000
+ngrok http --url=<your-ngrok-address> 8000
+```
+
+`--insecure` lets `runserver` serve the CSS and JavaScript with debug off, and `DJANGO_SERVE_MEDIA=1` serves the uploaded item and profile photos. `DJANGO_BEHIND_PROXY=1` takes each visitor's real address from ngrok, so a stranger's failed logins lock out only the stranger; leave it off when there is no proxy in front. With debug off the session cookie is sent over HTTPS only, so open the site through the `https://` ngrok address, not `http://127.0.0.1:8000`. Errors still print in the terminal. This is for demos only; a real server serves static and media files from the web server.
+
 ## Try the whole flow
 
-1. Register a community user: upload a photo of a school ID, check the details read from it, fill in the rest, review, and create the account. Then open the verification link printed in the development terminal (or delivered through configured SMTP). Alternatively, run `python manage.py seed_demo` to add sample data; the demo account is asked for a school ID the first time it logs in.
+1. Register a community user: upload a photo of a school ID, check the details read from it, fill in the rest, review, and create the account. Then open the verification link printed in the development terminal (or delivered through configured SMTP). Alternatively, run `python manage.py seed_demo` to add sample data; the first time the demo account logs in, it is sent a sign-in code by email (printed in the development terminal), and after the code it is asked for a school ID. An account with no face on file always gets the code first, so a password alone can never add a face.
 2. Log in as the community user: email and password, then the face scan (look straight, turn your head as asked). Then Browse Items → request an item (the "Wireless Presenter" is under repair: try **Notify When Available**).
 3. Log in as the administrator → the app opens the custom `/admin-dashboard/` dashboard. Open **Borrowing Requests** and approve the request.
    The user now sees *Approved / Reserved*, the available quantity drops, and a notification appears.
@@ -41,11 +52,11 @@ Without SMTP configuration, verification links, reset codes and sign-in codes pr
 ```
 manage.py
 reuse_project/        settings.py, urls.py, wsgi.py
-                      registration_config.py   every tunable value for ID sign-up and face login
 core/
   models.py           User, Item, BorrowRequest, Borrowing, Notification, Delivery, AuditLog, ...
   services.py         ALL inventory + transaction rules (create/edit/cancel/approve/pickup/return)
   notifications.py    web + email + SMS delivery, tracked per channel (no duplicates)
+  registration_config.py   every tunable value for ID sign-up and face login
   sms.py              SMS adapter (textbee.dev)
   registration.py     ID-first sign-up rules (drafts, reading the ID, duplicates, creating the account)
   face_login.py       pending sign-in, face scan, email-code fallback
@@ -79,7 +90,7 @@ docs/                 REGISTRATION_AND_FACE_LOGIN.md: design, API, limits
 
 ## Admin interface
 
-Staff administrators who sign in through the main login page are sent to the custom `/admin-dashboard/` interface. It includes the dashboard, inventory management, request approval/rejection and pickup, return confirmation, user activation/deactivation, and system alerts. `/admin/` remains available for Django's built-in admin tools.
+Staff administrators who sign in through the main login page are sent to the custom `/admin-dashboard/` interface. Staff can also borrow: **User View** in the admin top bar opens the borrower pages and **Admin View** returns. An administrator never approves, rejects, hands over or checks in their own request; another administrator has to. Only a superuser can edit, deactivate, delete or reset the face login of a staff account. It includes the dashboard, inventory management, request approval/rejection and pickup, return confirmation, user activation/deactivation, and system alerts. `/admin/` remains available for Django's built-in admin tools.
 
 ## Registration with a school ID, and face login
 
@@ -96,7 +107,7 @@ Staff administrators who sign in through the main login page are sent to the cus
 
 OCR and face matching run inside Django, so there is nothing extra to start for them. The first ID read after the server starts takes a few seconds longer while the models load.
 
-Uploaded ID photos go straight from the browser to object storage. During development `runserver` starts an in-memory stand-in for it by itself (on port 9000, inside the same process) the first time an ID is uploaded; it forgets the files when the server stops or reloads. It never runs with `DEBUG` off or when `ID_BUCKET` is set. For real storage, set these in `.env`:
+Uploaded ID photos go straight from the browser to object storage. During development `runserver` starts an in-memory stand-in for it by itself (on port 9000, inside the same process) the first time an ID is uploaded; it forgets the files when the server stops or reloads. It never runs with `DEBUG` off or when `ID_BUCKET` is set. The browser is told to upload to `http://127.0.0.1:9000`, so the stand-in only works from a browser on the same computer: a phone or another device (for example through ngrok or a tunnel) gets "We couldn't upload the file" even though the server logs `200` for `/api/registration/upload-id/`. To test from other devices, use real storage. For real storage, set these in `.env`:
 
 ```
 ID_BUCKET=your-bucket-name
@@ -107,11 +118,75 @@ AWS_SECRET_ACCESS_KEY=...
 FACE_TEMPLATE_KEY=...       # python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 ```
 
-The bucket must block all public access and have a lifecycle rule that deletes everything under `pending/` after one day. The access key only needs to get, put and delete objects in that bucket. Real storage has only been exercised through the local stand-in and stubbed API calls, not against a real bucket.
+Setting up the bucket (Amazon S3):
+
+- **Region:** create the bucket in the region set in `AWS_REGION`. The browser is given the bucket's regional address (`<bucket>.s3.<region>.amazonaws.com`), set in `core/idscan/storage.py`. AWS's global address answers a new bucket's uploads with a `307` redirect for hours, which the browser upload can't rely on.
+- **Privacy:** keep **Block all public access** on. Files are read by the server with the access key, never through public links.
+- **Cleanup:** add a lifecycle rule that expires everything under `pending/` after 1 day. It is the backstop for unfinished sign-ups.
+- **Access key:** give it only this bucket. `s3:ListBucket` is needed as well as get, put and delete: without it S3 answers "access denied" instead of "not found" for a missing file, and the person sees "storage unavailable" instead of being asked to upload their ID.
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    { "Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], "Resource": "arn:aws:s3:::your-bucket-name/*" },
+    { "Effect": "Allow", "Action": "s3:ListBucket", "Resource": "arn:aws:s3:::your-bucket-name" }
+  ]
+}
+```
+
+No CORS rule is needed: the browser sends the file in `no-cors` mode, and the server checks that it arrived.
+
+Tested against a real Amazon S3 bucket in `ap-southeast-1`: the browser-style upload, reading the file back, moving and deleting it, a missing file reported as not found, files not publicly readable, and S3 itself refusing a changed file type, an empty file, or a different key than the one signed. Restart `runserver` after changing these values; `.env` is read only at startup.
+
+### Sending email
+
+REUSE uses the first email method configured in `.env`:
+
+1. **EmailJS** (`EMAILJS_SERVICE_ID` set): sends over HTTPS with the email account connected in EmailJS, such as a Gmail account. `core/emailjs_backend.py`.
+2. **Mailjet** (`MAILJET_API_KEY` set): sends over HTTPS through Mailjet.
+3. **SMTP** (`EMAIL_HOST` set).
+4. None of these: emails print in the terminal running `runserver`.
+
+Every email (verification links, sign-in codes, reset codes, notifications, the "set your password" email from an administrator) goes through the same method.
+
+**Setting up EmailJS:**
+
+- **Email Services → Add New Service → Gmail**, then connect the account the emails should come from. A school Google account may refuse to connect if the school blocks third-party apps; a dedicated Gmail account works.
+- **One template** for all emails: Subject `{{subject}}`, To Email `{{to_email}}`, From Name `REUSE`, From Email "Use Default Email Address", and this content (the style keeps the message's line breaks):
+
+  ```html
+  <div style="white-space: pre-line;">{{message}}</div>
+  ```
+
+- **Account → Security:** turn on "Allow EmailJS API for non-browser applications" (without it every email is refused with `403`) and "Use Private Key".
+- **`.env`:**
+
+  ```
+  EMAILJS_SERVICE_ID=service_...
+  EMAILJS_TEMPLATE_ID=template_...
+  EMAILJS_PUBLIC_KEY=...
+  EMAILJS_PRIVATE_KEY=...      # secret
+  ```
+
+Notes:
+
+- Django calls EmailJS from the server with the private key. Never send these emails from the browser: the codes and links would be visible in the page before they are sent.
+- Emails come from the connected account, so `DEFAULT_FROM_EMAIL` is not used.
+- EmailJS accepts one request per second; the backend spaces its calls. The free plan has a monthly quota (see **Account → Usage**), and every test email counts.
+- EmailJS sits behind Cloudflare, which answers Python's default User-Agent with `error code: 1010`; the backend sends its own.
+- If the connected Google account's password changes or its access is removed, sending stops until the service is reconnected.
+- Why not the others: Gmail's SMTP server refused logins from the development network, and Mailjet suspends accounts that send as a domain they can't authenticate (such as the school's `g.batstate-u.edu.ph`). Mailjet works with a domain you own and have authenticated with SPF and DKIM.
+
+Tested with a real EmailJS service: an email sent through Django's `send_mail` was accepted by EmailJS. Restart `runserver` after changing these values.
+
+### Borrowing housekeeping
+
+`python manage.py process_due_notifications` (run it every 10-15 minutes) also closes requests whose borrow time passed more than `PICKUP_GRACE_HOURS` ago (24 by default, in `settings.py`): a request nobody reviewed is declined, and a reservation nobody picked up is canceled so its units go back into stock. Requests past that point can't be approved. Deactivating an account cancels its pending requests and releases its reservations. Archived items and deactivated accounts can't be approved or picked up.
 
 ### Settings
 
-Every tunable value is in `reuse_project/registration_config.py`: the face-match threshold, how many scans may fail, allowed file types and sizes, how long sessions and sign-ups last, the liveness thresholds, and the school ID template with its name format. REUSE uses server-side sessions in an HttpOnly cookie, so the session length there stands in for a token expiry.
+Every tunable value is in `core/registration_config.py`: the face-match threshold, how many scans may fail, allowed file types and sizes, how long sessions and sign-ups last, the liveness thresholds, and the school ID template with its name format. REUSE uses server-side sessions in an HttpOnly cookie, so the session length there stands in for a token expiry.
 
 ### Swapping the OCR or face engine
 
@@ -126,7 +201,7 @@ To fit another school's card, add an entry to `ID_TEMPLATES` with its name forma
 
 ### Accounts that have no face on file
 
-Accounts created before this feature, accounts an administrator adds, and the `seed_demo` account are asked for a school ID the first time they log in, then do the face scan. Administrator accounts created from the command line skip the face scan unless `FACE_LOGIN_EXEMPT_SUPERUSERS` is turned off. An administrator can reset someone's face login from **User Management → Manage**, which makes them add their ID again.
+Accounts created before this feature, accounts an administrator adds, and the `seed_demo` account are asked for a school ID the first time they log in, then do the face scan. Administrator accounts created from the command line do the same: they add a school ID at their first login, then do the face scan (`FACE_LOGIN_EXEMPT_SUPERUSERS` is off). If the face scan fails, the sign-in code goes to the administrator's email, so give the administrator a mailbox that works. An administrator can reset someone's face login from **User Management → Manage**, which makes them add their ID again.
 
 ### Tests
 
@@ -150,7 +225,7 @@ The tests replace storage, OCR and the face engine with stand-ins, so they run w
 - **Database:** use PostgreSQL (`DB_ENGINE=postgres`, plus `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`).
   The code locks inventory rows while reserving, but SQLite ignores row locks.
 - **Environment variables:** `DJANGO_SECRET_KEY`, `DJANGO_DEBUG=0`, `DJANGO_ALLOWED_HOSTS`, `SITE_URL` (used in verification links),
-  `EMAIL_HOST` / `EMAIL_HOST_USER` / `EMAIL_HOST_PASSWORD` for real email, `TEXTBEE_API_KEY` for SMS.
+  the `EMAILJS_*` values (or `MAILJET_*`, or `EMAIL_HOST` / `EMAIL_HOST_USER` / `EMAIL_HOST_PASSWORD`) for real email (see [Sending email](#sending-email)), `TEXTBEE_API_KEY` for SMS.
   Without `TEXTBEE_API_KEY`, SMS deliveries are recorded as *skipped* – never as sent.
 - **HTTPS:** with `DJANGO_DEBUG=0` the session and CSRF cookies become HTTPS-only.
 - **Cache:** login throttling and the ID-reading limits use Django's cache. With several server processes, switch `CACHES` to Redis/Memcached.

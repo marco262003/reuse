@@ -5,8 +5,6 @@ show another person's data (it simply answers 404).
 """
 import re
 
-from django.db.models import Case, Value, When
-
 from .analytics import next_available_map, user_record
 from .api import api_view, fail, ok
 from .models import (
@@ -44,8 +42,6 @@ def _subscription_and_pending_maps(user, item_ids):
 
 
 SORTS = {
-    # Available items first, then by name: what most people want when browsing.
-    "available": (Case(When(avail__gt=0, then=Value(0)), default=Value(1)), "name"),
     "name": ("name",),
     "newest": ("-date_added", "name"),
     "popular": ("-times_borrowed", "name"),
@@ -56,7 +52,7 @@ SORTS = {
 def items_list(request):
     q = request.GET.get("q", "").strip()
     category = request.GET.get("category", "").strip()
-    sort = request.GET.get("sort", "available")
+    sort = request.GET.get("sort", "name")
     items = Item.objects.filter(is_active=True).with_available()
     if q:
         items = items.filter(name__icontains=q)          # partial match
@@ -64,7 +60,7 @@ def items_list(request):
         items = items.filter(category=category)          # works together with the search
     if request.GET.get("available") == "1":
         items = items.filter(avail__gt=0)
-    items = list(items.order_by(*SORTS.get(sort, SORTS["available"])))
+    items = list(items.order_by(*SORTS.get(sort, SORTS["name"])))
     subscribed, pending = _subscription_and_pending_maps(request.user, [i.pk for i in items])
     back = next_available_map(items)
     return ok({"items": [item_dict(i, i.pk in subscribed, pending.get(i.pk), back.get(i.pk)) for i in items]})

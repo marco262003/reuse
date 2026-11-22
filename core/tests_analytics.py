@@ -202,11 +202,12 @@ class UserHintsTests(TestCase):
         Item.objects.create(name="Bravo", category="av", total_qty=1, times_borrowed=9)
         Item.objects.create(name="Charlie", category="av", total_qty=1, times_borrowed=4)
         names = lambda q: [i["name"] for i in self.client.get(f"/api/items/{q}").json()["items"]]
-        self.assertEqual(names(""), ["Bravo", "Charlie", "Alpha"])          # available first
+        self.assertEqual(names(""), ["Alpha", "Bravo", "Charlie"])          # name (A–Z) by default
         self.assertEqual(names("?sort=name"), ["Alpha", "Bravo", "Charlie"])
         self.assertEqual(names("?sort=popular"), ["Bravo", "Charlie", "Alpha"])
         self.assertEqual(names("?available=1&sort=name"), ["Bravo", "Charlie"])
-        self.assertEqual(names("?sort=bogus"), ["Bravo", "Charlie", "Alpha"])
+        self.assertEqual(names("?sort=bogus"), ["Alpha", "Bravo", "Charlie"])
+        self.assertEqual(names("?sort=available"), ["Alpha", "Bravo", "Charlie"])  # old option falls back to name
 
     def test_dashboard_reports_return_record_and_first_visit(self):
         res = self.client.get("/api/dashboard/").json()

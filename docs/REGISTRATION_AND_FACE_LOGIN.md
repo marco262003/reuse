@@ -346,14 +346,14 @@ A field added later is manual unless it is declared ID-derived. Validation depen
 
 ## 7. Configuration
 
-All tunable values are in `reuse_project/registration_config.py`, loaded by `settings.py`. Secrets stay in `.env`.
+All tunable values are in `core/registration_config.py`, loaded by `settings.py`. Secrets stay in `.env`.
 
 | Setting | Default |
 | --- | --- |
 | `FACE_MATCH_THRESHOLD` | 0.363 (cosine similarity, SFace) |
 | `FACE_MAX_FAILED_SCANS`, `FACE_PAUSE_MINUTES` | 3, 15 |
 | `FACE_UNUSABLE_SCANS_PER_SIGN_IN` | 10 |
-| `FACE_LOGIN_EXEMPT_SUPERUSERS` | True |
+| `FACE_LOGIN_EXEMPT_SUPERUSERS` | False |
 | `ID_FACE_MIN_PIXELS`, `SELFIE_FACE_MIN_SHARE` | 60 pixels wide; 15% of the frame's width |
 | `LIVENESS_TURN_STEPS`, `LIVENESS_FRAMES_PER_STEP`, `LIVENESS_CHALLENGE_SECONDS` | 2, 4, 60 |
 | `LIVENESS_TURN_MIN`, `LIVENESS_CENTER_MAX`, `LIVENESS_SAME_PERSON_MIN` | 0.14, 0.08, 0.30 |
@@ -405,7 +405,7 @@ All tunable values are in `reuse_project/registration_config.py`, loaded by `set
 - **The reference is a small printed portrait.** Matching a live face to a photographed ID card rejects the right person more often than matching two selfies. The threshold is the model's published value and has not been tuned.
 - **Liveness is basic.** The head-turn check stops a printed photo, a screenshot or a still image, because a flat picture can't move like a head. It does not stop a video of the person turning their head the right way, a face-swap tool, or software that feeds fake camera frames to the browser. The stronger option is a commercial service such as Amazon Rekognition Face Liveness, which costs money per check, sends face video to Amazon, and needs a React component and Amazon Cognito.
 - **The email code is a second way in.** Anyone with the password and access to the school mailbox can log in without a face scan. That is no weaker than the existing password reset, which the same mailbox already controls, but it means the face scan is not the only gate.
-- **Administrators created from the command line skip the face scan.** They are the most powerful accounts. Set `FACE_LOGIN_EXEMPT_SUPERUSERS = False` to make them add an ID.
+- **Administrators do the face scan too.** They are the most powerful accounts, so `FACE_LOGIN_EXEMPT_SUPERUSERS` is False and the Django admin at `/admin/` sends people to the REUSE login instead of its own password-only form.
 - **OCR mapping is untuned.** Autofill may miss fields on real cards; the person simply types them.
 - **Speed.** Reading one ID took 3 to 10 seconds on a 4-core PC, longest for PDFs. The first read after the server starts is slower while the models load.
 - **The ID endpoints are open to visitors.** Nobody has an account yet when they sign up, so these calls are tied to a sign-up session and rate-limited, not logged in. A public site should also have a rate limiter in front.

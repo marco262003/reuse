@@ -67,7 +67,7 @@ python manage.py create_reuse_admin
 python manage.py test
 ```
 
-The initial development administrator is `admin@reuse.com` / `admin123` unless you changed `REUSE_ADMIN_EMAIL` and `REUSE_ADMIN_PASSWORD` in `.env` before running the command. The command is idempotent: if the account already exists, it will not reset its password. Change the development password before using real accounts.
+Before running the command, set `REUSE_ADMIN_PASSWORD` in `.env` (at least 8 characters with an uppercase letter, a number and a special character; there is no default password). `REUSE_ADMIN_EMAIL` defaults to `admin@reuse.com`. At the first login the administrator adds a school ID for the face scan. The command is idempotent: if the account already exists, it will not reset its password.
 
 ## 5. Run REUSE
 

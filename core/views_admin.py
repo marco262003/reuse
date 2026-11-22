@@ -5,7 +5,9 @@ from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.conf import settings
 from django.core.mail import send_mail
+from django.db import transaction
 from django.db.models import Case, Count, Q, Sum, When
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 
@@ -15,7 +17,7 @@ from .models import (
     Delivery, Item, Notification, RequestStatus, User, UserType,
 )
 from .services import (
-    ServiceError, approve_request, audit, cancel_reservation_as_admin,
+    ServiceError, approve_request, audit, cancel_reservation_as_admin, close_open_requests,
     confirm_pickup, confirm_return, reject_request,
 )
 from .security import invalidate_user_sessions
@@ -90,49 +92,54 @@ def items(request):
 def item_save(request):
     if request.method != "POST": return redirect("staff_items")
     item_id = request.POST.get("item_id")
-    item = get_object_or_404(Item, pk=item_id) if item_id else Item()
     try:
-        name = request.POST.get("name", "").strip()
-        category = request.POST.get("category", "")
-        condition = request.POST.get("condition", Condition.GOOD)
-        total = int(request.POST.get("total_qty", "1"))
-        repair = int(request.POST.get("repair_qty", str(item.repair_qty or 0)))
-        description = request.POST.get("description", "").strip()
-        image_url = request.POST.get("image_url", "").strip()
-        uploaded_image = request.FILES.get("image")
-        if uploaded_image:
-            from PIL import Image as PILImage
-            if uploaded_image.size > 5 * 1024 * 1024:
-                raise ValueError("Item image must be 5 MB or smaller.")
-            try:
-                uploaded_image.seek(0)
-                img = PILImage.open(uploaded_image)
-                if img.format not in {"JPEG", "PNG", "WEBP"}:
-                    raise ValueError("Upload a JPG, PNG, or WEBP image.")
-                img.verify()
-                uploaded_image.seek(0)
-            except ValueError:
-                raise
-            except Exception as exc:
-                raise ValueError("The uploaded item image is not a valid image.") from exc
-        if not name: raise ValueError("Enter an item name.")
-        if category not in Category.values: raise ValueError("Select a valid category.")
-        if condition not in Condition.values: raise ValueError("Select a valid condition.")
-        if total < 1: raise ValueError("Total quantity must be at least 1.")
-        if repair < 0: raise ValueError("Under-repair quantity cannot be negative.")
-        if total < item.reserved_qty + item.borrowed_qty + repair:
-            raise ValueError("Total quantity cannot be less than reserved, borrowed, and under-repair units.")
-        was_available = item.available_qty if item.pk else 0
-        item.name, item.category, item.condition = name, category, condition
-        item.total_qty, item.repair_qty, item.description, item.image_url = total, repair, description, image_url
-        if uploaded_image:
-            item.image = uploaded_image
-        item.full_clean()
-        item.save()
-        from .services import item_stock_changed
-        item_stock_changed(item, was_available)
-        audit(request.user, "item_created" if not item_id else "item_updated", item)
+        # The row stays locked until the save, so an approval, pickup or return saved at the
+        # same moment waits for this edit instead of being overwritten by the counts read here.
+        with transaction.atomic():
+            item = get_object_or_404(Item.objects.select_for_update(), pk=item_id) if item_id else Item()
+            name = request.POST.get("name", "").strip()
+            category = request.POST.get("category", "")
+            condition = request.POST.get("condition", Condition.GOOD)
+            total = int(request.POST.get("total_qty", "1"))
+            repair = int(request.POST.get("repair_qty", str(item.repair_qty or 0)))
+            description = request.POST.get("description", "").strip()
+            image_url = request.POST.get("image_url", "").strip()
+            uploaded_image = request.FILES.get("image")
+            if uploaded_image:
+                from PIL import Image as PILImage
+                if uploaded_image.size > 5 * 1024 * 1024:
+                    raise ValueError("Item image must be 5 MB or smaller.")
+                try:
+                    uploaded_image.seek(0)
+                    img = PILImage.open(uploaded_image)
+                    if img.format not in {"JPEG", "PNG", "WEBP"}:
+                        raise ValueError("Upload a JPG, PNG, or WEBP image.")
+                    img.verify()
+                    uploaded_image.seek(0)
+                except ValueError:
+                    raise
+                except Exception as exc:
+                    raise ValueError("The uploaded item image is not a valid image.") from exc
+            if not name: raise ValueError("Enter an item name.")
+            if category not in Category.values: raise ValueError("Select a valid category.")
+            if condition not in Condition.values: raise ValueError("Select a valid condition.")
+            if total < 1: raise ValueError("Total quantity must be at least 1.")
+            if repair < 0: raise ValueError("Under-repair quantity cannot be negative.")
+            if total < item.reserved_qty + item.borrowed_qty + repair:
+                raise ValueError("Total quantity cannot be less than reserved, borrowed, and under-repair units.")
+            was_available = item.available_qty if item.pk else 0
+            item.name, item.category, item.condition = name, category, condition
+            item.total_qty, item.repair_qty, item.description, item.image_url = total, repair, description, image_url
+            if uploaded_image:
+                item.image = uploaded_image
+            item.full_clean()
+            item.save()
+            from .services import item_stock_changed
+            item_stock_changed(item, was_available)
+            audit(request.user, "item_created" if not item_id else "item_updated", item)
         messages.success(request, f"{item.name} saved successfully.")
+    except Http404:
+        raise
     except (ValueError, TypeError) as exc:
         messages.error(request, str(exc))
     except Exception as exc:
@@ -236,6 +243,20 @@ def _name_matches(q, prefix=""):
     return match
 
 
+STAFF_ONLY_SUPERUSER = "Only a superuser can change a staff account."
+
+
+def _may_manage(request, user):
+    """
+    Staff accounts are changed only by a superuser. Otherwise one staff member could change
+    another's email, reset that password and take the account over, or lock them out.
+    """
+    if user.is_staff and not request.user.is_superuser:
+        messages.error(request, STAFF_ONLY_SUPERUSER)
+        return False
+    return True
+
+
 @staff_member_required(login_url="login")
 def users(request):
     q, user_type = request.GET.get("q", "").strip(), request.GET.get("type", "all")
@@ -299,6 +320,8 @@ def user_new(request):
 def user_detail(request, user_id):
     user = get_object_or_404(User, pk=user_id, is_superuser=False)
     if request.method == "POST":
+        if not _may_manage(request, user):
+            return redirect("staff_user_detail", user.pk)
         values, errors = _read_user_form(request, user)
         for error in errors: messages.error(request, error)
         if not errors:
@@ -318,7 +341,9 @@ def user_detail(request, user_id):
 def user_delete(request, user_id):
     if request.method != "POST": return redirect("staff_user_detail", user_id)
     user = get_object_or_404(User, pk=user_id, is_superuser=False)
-    if user.pk == request.user.pk:
+    if not _may_manage(request, user):
+        pass
+    elif user.pk == request.user.pk:
         messages.error(request, "You cannot delete your own account here.")
     elif user.requests.exists() or user.borrowings.exists():
         # Borrowing records must survive, so these accounts can only be deactivated.
@@ -339,6 +364,8 @@ def user_face_reset(request, user_id):
     """Forget the person's face template. They add their school ID again the next time they log in."""
     if request.method == "POST":
         user = get_object_or_404(User, pk=user_id, is_superuser=False)
+        if not _may_manage(request, user):
+            return redirect("staff_user_detail", user_id)
         registration.discard_id_images(user)
         user.face_template, user.face_model, user.face_enrolled_at = None, "", None
         user.save(update_fields=["face_template", "face_model", "face_enrolled_at"])
@@ -351,14 +378,21 @@ def user_face_reset(request, user_id):
 def user_toggle(request, user_id):
     if request.method == "POST":
         user = get_object_or_404(User, pk=user_id, is_superuser=False)
-        if user.pk == request.user.pk:
+        if not _may_manage(request, user):
+            pass
+        elif user.pk == request.user.pk:
             messages.error(request, "You cannot deactivate your own account here.")
         else:
             user.is_active = not user.is_active
             user.save(update_fields=["is_active"])
-            if not user.is_active: invalidate_user_sessions(user)
             audit(request.user, "account_activated" if user.is_active else "account_deactivated", user)
-            messages.success(request, f"{user.full_name} {'activated' if user.is_active else 'deactivated'}.")
+            if user.is_active:
+                messages.success(request, f"{user.full_name} activated.")
+            else:
+                invalidate_user_sessions(user)
+                canceled, released = close_open_requests(user, request.user)
+                closed = f" {canceled} pending request(s) canceled, {released} reservation(s) released." if canceled or released else ""
+                messages.success(request, f"{user.full_name} deactivated.{closed}")
     return redirect("staff_users")
 
 

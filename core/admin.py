@@ -7,7 +7,7 @@ from .models import (
 )
 from .security import invalidate_user_sessions
 from .services import (
-    ServiceError, approve_request, audit, cancel_reservation_as_admin, confirm_pickup,
+    ServiceError, approve_request, audit, cancel_reservation_as_admin, close_open_requests, confirm_pickup,
     confirm_return, item_stock_changed, reject_request,
 )
 
@@ -61,6 +61,7 @@ class UserAdmin(BaseUserAdmin):
             user.save(update_fields=["is_active"])
             invalidate_user_sessions(user)
             audit(request.user, "account_deactivated", user)
+            close_open_requests(user, request.user)  # frees stock held by their requests
         self.message_user(request, f"{queryset.count()} account(s) deactivated.")
 
     @admin.action(description="Reactivate selected accounts")
@@ -81,7 +82,8 @@ class ItemAdmin(admin.ModelAdmin):
                     "repair_qty", "available", "is_active")
     list_filter = ("category", "condition", "is_active")
     search_fields = ("name",)
-    readonly_fields = ("times_borrowed",)
+    # Reserved and borrowed units change only through requests, pickups and returns.
+    readonly_fields = ("times_borrowed", "reserved_qty", "borrowed_qty")
     actions = ["mark_repaired"]
 
     @admin.display(description="Available")
@@ -89,7 +91,15 @@ class ItemAdmin(admin.ModelAdmin):
         return obj.available_qty
 
     def save_model(self, request, obj, form, change):
-        was_available = Item.objects.get(pk=obj.pk).available_qty if change else 0
+        was_available = 0
+        if change:
+            # Django admin already runs this in a transaction: lock the row and take the counts
+            # as they are now, so an approval or return saved meanwhile is not overwritten.
+            stored = Item.objects.select_for_update().get(pk=obj.pk)
+            was_available = stored.available_qty
+            obj.reserved_qty, obj.borrowed_qty, obj.times_borrowed = (
+                stored.reserved_qty, stored.borrowed_qty, stored.times_borrowed,
+            )
         super().save_model(request, obj, form, change)
         item_stock_changed(obj, was_available)  # notifies subscribers if stock came back
 
