@@ -12,11 +12,11 @@ Only the frontend changed: no models, migrations, views, URLs, API endpoints or 
 | `static/css/admin.css` | Removed; its rules now live in `style.css`. |
 | `static/img/reuse-logo-maroon.png` | New: logo from design.zip. |
 | `static/img/placeholder.svg`, `static/img/avatar.svg` | Restyled to the design's resource-visual / avatar look. |
-| `static/js/shell.js` | New: sidebar collapse («/», remembered per browser) and "open form" links. |
-| `static/js/charts.js` | New: draws the admin dashboard line chart and donut from real values in the page. |
-| `static/js/common.js` | Top-bar bell dot + sidebar unread badge; every Sign Out button uses the existing logout flow. |
-| `static/js/dashboard.js`, `browse.js`, `requests.js`, `borrowed.js`, `notifications.js` | Same API calls and logic; markup now uses the design's rows, resource cards, tables and buttons. `borrowed.js` keeps the sidebar, heading and URL in step with the Active / History tab. |
-| `templates/base_app.html`, `templates/admin/base_admin.html`, `templates/base_auth.html` | New shells (sidebar, top bar, page heading). |
+| `static/js/shared/shell.js` | New: sidebar collapse («/», remembered per browser) and "open form" links. |
+| `static/js/admin/charts.js` | New: draws the admin dashboard line chart and donut from real values in the page. |
+| `static/js/shared/common.js` | Top-bar bell dot + sidebar unread badge; every Sign Out button uses the existing logout flow. |
+| `static/js/user/dashboard.js`, `browse.js`, `requests.js`, `borrowed.js`, `notifications.js` | Same API calls and logic; markup now uses the design's rows, resource cards, tables and buttons. `borrowed.js` keeps the sidebar, heading and URL in step with the Active / History tab. |
+| `templates/user/base_app.html`, `templates/admin/base_admin.html`, `templates/auth/base_auth.html` | New shells (sidebar, top bar, page heading). |
 | `templates/partials/icon.html`, `templates/partials/avatar.html` | New shared partials (design icon set, initials/photo avatar). |
 | All page templates under `templates/` and `templates/admin/` | Restyled; every form field name, element id, URL, CSRF token and action is unchanged. |
 
@@ -38,7 +38,7 @@ Only the frontend changed: no models, migrations, views, URLs, API endpoints or 
 | User management, add user, user detail | User Management (detail page adapted with panels) |
 | Admin notifications | Not in the design; adapted as a table page |
 
-Analytics now exists at `/admin-dashboard/analytics/` (`core/analytics.py`, `templates/admin/analytics.html`):
+Analytics now exists at `/admin-dashboard/analytics/` (`core/logic/analytics.py`, `templates/admin/analytics.html`):
 weekly pickups with a 4-week forecast, stock outlook, overdue risk, most borrowed items and return times.
 Design screens with no backend yet (Reports, System Settings) were not added.
 The Django built-in admin (`/admin/`) keeps Django's own look.

@@ -1,6 +1,6 @@
 """
 Run with:  python manage.py test core.tests_face_login
-The face engine is replaced by the stand-in in core/testing.py, which "sees" what a test
+The face engine is replaced by the stand-in in core/tests/testing.py, which "sees" what a test
 picture's colour says: how many faces, how far the head is turned, and whose face it is.
 """
 import base64

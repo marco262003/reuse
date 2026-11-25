@@ -1,4 +1,4 @@
-{% comment %}One registration field, drawn from core/registration_fields.py (f is a Field).{% endcomment %}
+{% comment %}One registration field, drawn from core/logic/registration_fields.py (f is a Field).{% endcomment %}
 {% if f.kind == "password" %}
 {% include "partials/password_field.html" with name=f.name placeholder=f.label autocomplete=f.autocomplete %}
 {% elif f.kind == "checkbox" %}

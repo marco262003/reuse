@@ -5,7 +5,7 @@
   const { setBusy, REQUIRED, PASSWORD_HELP, EMAIL_RE, NAME_RE, passwordOk, mobileDigits } = R.authHelpers;
   const $ = (id) => document.getElementById(id);
 
-  // The field list comes from core/registration_fields.py: it alone says what autofill may touch.
+  // The field list comes from core/logic/registration_fields.py: it alone says what autofill may touch.
   const schema = JSON.parse($("registration-schema").textContent);
   const idNames = R.autofill.idFieldNames(schema);
   const form = $("create-form");

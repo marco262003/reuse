@@ -24,7 +24,7 @@
   }
 
   /*
-   * schema:     the field list from core/registration_fields.py
+   * schema:     the field list from core/logic/registration_fields.py
    * values:     what is in the form now               {name: text}
    * autofilled: what autofill last wrote              {name: text}
    * extracted:  the new ID read                       {name: {value, confidence}}

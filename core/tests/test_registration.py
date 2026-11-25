@@ -1,6 +1,6 @@
 """
 Run with:  python manage.py test core.tests_registration
-Storage, OCR and the face engine are replaced by the stand-ins in core/testing.py.
+Storage, OCR and the face engine are replaced by the stand-ins in core/tests/testing.py.
 """
 import hashlib
 import io

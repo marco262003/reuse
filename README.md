@@ -1,7 +1,7 @@
 # REUSE – user side (Django + HTML/CSS/JS)
 
 Frontend pages are plain HTML templates + CSS + vanilla JavaScript. The JavaScript talks to a
-JSON API built with Django views. The same `core/services.py` rules power the user pages **and**
+JSON API built with Django views. The same `core/logic/borrowing.py` rules power the user pages **and**
 the Django admin site, so there is only one inventory and one set of transaction statuses.
 
 ## Run it
@@ -22,7 +22,7 @@ python manage.py runserver
 ```
 
 Open http://127.0.0.1:8000/ . The custom staff dashboard is at `/admin-dashboard/`; the Django built-in admin is also available at `/admin/` (it uses the same REUSE login, password and face scan).
-Without email configuration (see [Sending email](#sending-email)), verification links, reset codes and sign-in codes print in the terminal running `runserver`. For PostgreSQL setup commands, follow `POSTGRES_SETUP.md`. Demo sample records are optional and can be created with `python manage.py seed_demo`.
+Without email configuration (see [Sending email](#sending-email)), verification links, reset codes and sign-in codes print in the terminal running `runserver`. For PostgreSQL setup commands, follow `docs/POSTGRES_SETUP.md`. Demo sample records are optional and can be created with `python manage.py seed_demo`.
 
 `runserver` is the only command you need. During development it also holds uploaded ID photos itself, in memory, so there is no second server to start.
 
@@ -51,41 +51,34 @@ ngrok http --url=<your-ngrok-address> 8000
 
 ```
 manage.py
-reuse_project/        settings.py, urls.py, wsgi.py
+docs/                 POSTGRES_SETUP.md, DESIGN_INTEGRATION.md, REGISTRATION_AND_FACE_LOGIN.md
+reuse_project/        FRAMEWORK SETTINGS: settings.py, urls.py, wsgi.py,
+                      registration_config.py (every tunable value for ID sign-up and face login)
+templates/            DESIGN: auth/ (login, sign-up, password reset), user/ (borrower pages),
+                      admin/ (staff dashboard), partials/
+static/               DESIGN: css/style.css, img/, fonts/,
+                      js/shared/ js/auth/ js/user/ js/admin/
 core/
-  models.py           User, Item, BorrowRequest, Borrowing, Notification, Delivery, AuditLog, ...
-  services.py         ALL inventory + transaction rules (create/edit/cancel/approve/pickup/return)
-  notifications.py    web + email + SMS delivery, tracked per channel (no duplicates)
-  registration_config.py   every tunable value for ID sign-up and face login
-  sms.py              SMS adapter (textbee.dev)
-  registration.py     ID-first sign-up rules (drafts, reading the ID, duplicates, creating the account)
-  face_login.py       pending sign-in, face scan, email-code fallback
-  names.py            name parsing and name rules (pure Python)
-  registration_fields.py  the one list that says which fields come from the ID and which are typed
-  idscan/             swappable services: storage.py (object storage), preprocess.py (file reading, crop,
-                      deskew, contrast), ocr.py, mapping.py (card template -> fields), faces.py, liveness.py
-  api_registration.py schema, upload-id, extract-id
-  validators.py       email domain, +63 mobile, password rules
-  api_auth.py         register, verify email, login, face-scan, face-verify, enroll-id, login-code,
-                      logout, password reset, profile password
-  api_data.py         items, requests, borrowings, returns, receipts, notifications, dashboard
-  views_pages.py      the HTML pages            urls.py   all routes
-  views_admin.py      the staff dashboard pages
-  admin.py            admin actions (approve, reject, pickup, return, deactivate account)
-  management/commands/process_due_notifications.py   due-soon / overdue reminders, removes unfinished sign-ups
-  management/commands/fetch_face_models.py           downloads the face model files
-  management/commands/seed_demo.py, create_reuse_admin.py
-  tests.py, tests_names.py, tests_registration.py, tests_face_login.py, tests_idscan.py
-  testing.py          stand-ins for storage, OCR and the face engine, used by the tests
-  idscan/local_storage.py  in-memory stand-in for object storage, started by runserver (development)
-templates/            base_auth, base_app, one page per screen, partials/, admin/
-static/css/style.css (single stylesheet for auth, user and admin pages)
-static/js/            api.js, common.js, items-ui.js (pop-ups), auth.js, dashboard.js, browse.js,
-                      requests.js, borrowed.js, profile.js, notifications.js,
-                      register.js, autofill.js, id_upload.js (sign-up), login.js, face_scan.js (log in)
-jstests/              tests for autofill.js (node --test jstests/)
+  apps.py, admin.py, urls.py   FRAMEWORK: Django setup, Django admin actions, every route
+  storage.py                   FRAMEWORK: CSS/JS URLs that change when the file changes
+  migrations/                  DATABASE: history of table changes
+  models/                      DATABASE: accounts, inventory, borrowing, notifications, registration, audit
+  logic/                       LOGIC: every rule; both the user and staff sides call these
+    borrowing.py               requests, approvals, pickups, returns, stock
+    accounts.py                email verification, password reset/change, staff actions on accounts
+    registration.py, registration_fields.py   ID-first sign-up
+    face_login.py              pending sign-in, face scan, email-code fallback
+    notifications.py           web + email + SMS delivery, tracked per channel
+    analytics.py, names.py, validators.py, security.py
+  api/                         API: the JSON endpoints the JavaScript calls
+                               (responses, auth, data, registration, serializers)
+  pages/                       WEB PAGES: user.py (borrower pages), staff.py (staff dashboard)
+  integrations/                OUTSIDE SERVICES: aws_s3.py (+ aws_s3_local.py stand-in), email_emailjs.py, sms_textbee.py
+  idscan/                      ID READING AND FACE MATCHING: preprocess, ocr, mapping, faces, liveness
+  management/commands/         SCHEDULED JOBS AND ADMIN COMMANDS
+  tests/                       all tests, plus the stand-ins in testing.py
+jstests/              tests for static/js/auth/autofill.js and static/js/shared/slots.js (node --test jstests)
 idscan_models/        the downloaded face model files (not in git)
-docs/                 REGISTRATION_AND_FACE_LOGIN.md: design, API, limits
 ```
 
 ## Admin interface
@@ -120,7 +113,7 @@ FACE_TEMPLATE_KEY=...       # python -c "from cryptography.fernet import Fernet;
 
 Setting up the bucket (Amazon S3):
 
-- **Region:** create the bucket in the region set in `AWS_REGION`. The browser is given the bucket's regional address (`<bucket>.s3.<region>.amazonaws.com`), set in `core/idscan/storage.py`. AWS's global address answers a new bucket's uploads with a `307` redirect for hours, which the browser upload can't rely on.
+- **Region:** create the bucket in the region set in `AWS_REGION`. The browser is given the bucket's regional address (`<bucket>.s3.<region>.amazonaws.com`), set in `core/integrations/aws_s3.py`. AWS's global address answers a new bucket's uploads with a `307` redirect for hours, which the browser upload can't rely on.
 - **Privacy:** keep **Block all public access** on. Files are read by the server with the access key, never through public links.
 - **Cleanup:** add a lifecycle rule that expires everything under `pending/` after 1 day. It is the backstop for unfinished sign-ups.
 - **Access key:** give it only this bucket. `s3:ListBucket` is needed as well as get, put and delete: without it S3 answers "access denied" instead of "not found" for a missing file, and the person sees "storage unavailable" instead of being asked to upload their ID.
@@ -143,7 +136,7 @@ Tested against a real Amazon S3 bucket in `ap-southeast-1`: the browser-style up
 
 REUSE uses the first email method configured in `.env`:
 
-1. **EmailJS** (`EMAILJS_SERVICE_ID` set): sends over HTTPS with the email account connected in EmailJS, such as a Gmail account. `core/emailjs_backend.py`.
+1. **EmailJS** (`EMAILJS_SERVICE_ID` set): sends over HTTPS with the email account connected in EmailJS, such as a Gmail account. `core/integrations/email_emailjs.py`.
 2. **SMTP** (`EMAIL_HOST` set).
 3. None of these: emails print in the terminal running `runserver`.
 
@@ -185,7 +178,7 @@ Tested with a real EmailJS service: an email sent through Django's `send_mail` w
 
 ### Settings
 
-Every tunable value is in `core/registration_config.py`: the face-match threshold, how many scans may fail, allowed file types and sizes, how long sessions and sign-ups last, the liveness thresholds, and the school ID template with its name format. REUSE uses server-side sessions in an HttpOnly cookie, so the session length there stands in for a token expiry.
+Every tunable value is in `reuse_project/registration_config.py`: the face-match threshold, how many scans may fail, allowed file types and sizes, how long sessions and sign-ups last, the liveness thresholds, and the school ID template with its name format. REUSE uses server-side sessions in an HttpOnly cookie, so the session length there stands in for a token expiry.
 
 ### Swapping the OCR or face engine
 
@@ -245,7 +238,7 @@ The tests replace storage, OCR and the face engine with stand-ins, so they run w
 
 ## Verification performed during packaging
 
-The available test suite was run against SQLite in the packaging environment. PostgreSQL was not available in that environment, so configure PostgreSQL locally using `POSTGRES_SETUP.md` and run `python manage.py check` and `python manage.py test` there before using real accounts.
+The available test suite was run against SQLite in the packaging environment. PostgreSQL was not available in that environment, so configure PostgreSQL locally using `docs/POSTGRES_SETUP.md` and run `python manage.py check` and `python manage.py test` there before using real accounts.
 ## PostgreSQL and image uploads
 
 PostgreSQL is the default database backend. Set `DB_ENGINE=postgres` in `.env`; the app does not silently fall back to SQLite. `DB_ENGINE=sqlite` is only for isolated tests. Run migrations after configuring PostgreSQL.

@@ -296,7 +296,7 @@ For a pending sign-in whose account has no usable face template. After `upload-i
 
 ## 5. Field classification
 
-One list, `FIELDS` in `core/registration_fields.py`, is the only place a field's category is set. The sign-up form is drawn from it, the autofill script only writes to fields it marks as ID-derived, and the server filters `extract-id` output through it.
+One list, `FIELDS` in `core/logic/registration_fields.py`, is the only place a field's category is set. The sign-up form is drawn from it, the autofill script only writes to fields it marks as ID-derived, and the server filters `extract-id` output through it.
 
 | Field | Category | Required |
 | --- | --- | --- |
@@ -313,7 +313,7 @@ A field added later is manual unless it is declared ID-derived. Validation depen
 
 ### Name parsing
 
-`parse_name(raw, name_format, ocr_confidence)` in `core/names.py` is a pure function with no Django imports.
+`parse_name(raw, name_format, ocr_confidence)` in `core/logic/names.py` is a pure function with no Django imports.
 
 - Suffixes (`JR`, `JR.`, `SR`, `II`, `III`, `IV`) are taken out first, wherever they are, and returned separately.
 - **Comma format:** left of the first comma is `last_name`. On the right, the last word (with any particle before it, as in `DELA CRUZ`) is the middle name, and only its initial is kept in `middle_name`; the words before it are `first_name`. So `REYES, ANA MARIE D.` gives "Ana Marie" and "D".
@@ -345,7 +345,7 @@ A field added later is manual unless it is declared ID-derived. Validation depen
 
 ## 7. Configuration
 
-All tunable values are in `core/registration_config.py`, loaded by `settings.py`. Secrets stay in `.env`.
+All tunable values are in `reuse_project/registration_config.py`, loaded by `settings.py`. Secrets stay in `.env`.
 
 | Setting | Default |
 | --- | --- |

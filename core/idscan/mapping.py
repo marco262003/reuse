@@ -1,6 +1,6 @@
 """
 Turn OCR lines into the name and the SR-code using a school's ID template
-(core/registration_config.py). An untuned template still works: anything that
+(reuse_project/registration_config.py). An untuned template still works: anything that
 cannot be found is left out, and the person types it.
 """
 import re

@@ -54,7 +54,7 @@ def verify_email(request, token):
 
 def _app_page(template):
     # Staff may use the borrower side too ("User View"). The safeguard against handling
-    # their own transactions lives in services.py.
+    # their own transactions lives in logic/borrowing.py.
     @login_required
     @ensure_csrf_cookie
     def view(request):
