@@ -5,9 +5,8 @@ from django.shortcuts import redirect, render
 from django.views.decorators.csrf import ensure_csrf_cookie
 
 from ..logic import registration_fields as rf
-from ..api.auth import read_verify_token, reset_session_valid
-from ..models import Category, NotificationType
-from ..logic.notifications import create_notification
+from ..logic.accounts import mark_email_verified, read_verify_token, reset_session_valid
+from ..models import Category
 
 
 def _guest_page(template, context=None):
@@ -49,14 +48,7 @@ def verify_email(request, token):
     user = read_verify_token(token)
     if not user:
         return redirect("/login/?verify_error=1")
-    if not user.is_email_verified:
-        user.is_email_verified = True
-        user.save(update_fields=["is_email_verified"])
-        create_notification(
-            user, NotificationType.ACCOUNT_VERIFIED,
-            "Your account has been successfully verified. You can now use REUSE.",
-            channels=("web",),
-        )
+    mark_email_verified(user)
     return redirect("/login/?verified=1")
 
 

@@ -1,37 +1,26 @@
 """Login, registration, email verification and password reset endpoints."""
-import hashlib
-import hmac
 import logging
-import secrets
 import time
-from datetime import timedelta
 
 from django.conf import settings
 from django.contrib.auth import logout, update_session_auth_hash
 from django.contrib.auth.hashers import make_password
-from django.core import signing
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
-from django.core.mail import send_mail
 from django.contrib.auth.decorators import login_required
 from django.views.decorators.http import require_POST
 from django.http import JsonResponse
-from django.db.models import F
-from django.utils import timezone
 
-from ..logic import face_login, registration, validators as v
+from ..logic import accounts, face_login, registration, validators as v
 from .responses import api_view, fail, ok
 from .registration import service_fail
 from ..idscan.faces import FaceEngineUnavailable
-from ..models import Notification, PasswordResetCode, User
-from ..logic.security import invalidate_user_sessions
-from ..logic.borrowing import ServiceError, audit
-from ..integrations.sms_textbee import SMSNotConfigured, send_sms
+from ..models import Notification, User
+from ..logic.borrowing import ServiceError
 
 log = logging.getLogger(__name__)
 
-VERIFY_SALT = "reuse-email-verify"
 INVALID_CODE = "Invalid or expired verification code."
 BAD_LOGIN = "Email or password is incorrect."
 FACE_PAUSED = "We couldn't confirm it's you with the camera, so we sent a sign-in code to your school email."
@@ -41,40 +30,6 @@ FACE_MESSAGES = {
     "no_face": "We couldn't see your face in every step. Keep your face in the frame and don't turn too far.",
     "multiple_faces": "More than one face was in view. Only you should be in the frame.",
 }
-RESET_SESSION_SECONDS = 10 * 60
-
-
-# ---------------------------------------------------------------------------
-# Email verification
-# ---------------------------------------------------------------------------
-def make_verify_token(user):
-    return signing.dumps({"uid": user.pk}, salt=VERIFY_SALT)
-
-
-def read_verify_token(token):
-    """Return the user for a valid, unexpired token, otherwise None."""
-    try:
-        data = signing.loads(token, salt=VERIFY_SALT, max_age=settings.EMAIL_VERIFY_MAX_AGE_SECONDS)
-    except signing.BadSignature:  # includes SignatureExpired
-        return None
-    return User.objects.filter(pk=data.get("uid")).first()
-
-
-
-def send_verification_email(user):
-    link = f"{settings.SITE_URL}/verify-email/{make_verify_token(user)}/"
-    body = (
-        f"Hi {user.full_name},\n\n"
-        "Welcome to REUSE. Please verify your school email by opening this link:\n"
-        f"{link}\n\n"
-        "The link works for 3 days. If you didn't create this account, ignore this email."
-    )
-    send_mail(
-        "Verify your REUSE account",
-        body,
-        settings.DEFAULT_FROM_EMAIL,
-        [user.email],
-    )
 
 
 
@@ -86,7 +41,7 @@ def register(request):
         return service_fail(exc)
 
     try:
-        send_verification_email(user)
+        accounts.send_verification_email(user)
     except Exception:  # noqa: BLE001
         log.exception("Verification email failed for %s", user.email)
         return ok({
@@ -110,7 +65,7 @@ def resend_verification(request):
     user = User.objects.filter(email__iexact=email, is_active=True, is_email_verified=False).first()
     if user:
         try:
-            send_verification_email(user)
+            accounts.send_verification_email(user)
         except Exception:  # noqa: BLE001
             log.exception("Verification email failed for %s", email)
     return ok(generic)
@@ -282,40 +237,6 @@ def logout_view(request):
 # ---------------------------------------------------------------------------
 # Password reset: send code -> verify code -> change password
 # ---------------------------------------------------------------------------
-def _hash_code(user, code):
-    return hmac.new(settings.SECRET_KEY.encode(), f"{user.pk}:{code}".encode(), hashlib.sha256).hexdigest()
-
-
-def _find_user(identifier):
-    """Return (channel, user, error_message)."""
-    identifier = (identifier or "").strip()
-    if not identifier:
-        return None, None, v.REQUIRED
-    if "@" in identifier:
-        email = v.normalize_email(identifier)
-        if err := v.check_email(email):
-            return None, None, err
-        return "email", User.objects.filter(email__iexact=email, is_active=True).first(), None
-    mobile = v.normalize_mobile(identifier)
-    if not mobile:
-        return None, None, "Enter your registered mobile number in +63 format."
-    return "sms", User.objects.filter(mobile=mobile, is_active=True).first(), None
-
-
-def _send_reset_code(user, channel, code):
-    minutes = settings.RESET_CODE_TTL_SECONDS // 60
-    text = f"Your REUSE verification code is {code}. It expires in {minutes} minutes. Don't share it with anyone."
-    if channel == "email":
-        send_mail("Your REUSE verification code", text, settings.DEFAULT_FROM_EMAIL, [user.email])
-        return
-    try:
-        send_sms(user.mobile, text)
-    except SMSNotConfigured:
-        if not settings.DEBUG:
-            raise
-        log.warning("DEV ONLY - SMS provider not configured. Reset code for %s is %s", user.mobile, code)
-
-
 @api_view(["POST"], auth=False)
 def reset_send_code(request):
     # Counted per visitor before anything else, so no one can try many numbers or spam SMS.
@@ -324,7 +245,7 @@ def reset_send_code(request):
     if cache.incr(key) > settings.RESET_MAX_SENDS_PER_IP_PER_HOUR:
         return fail("Too many codes requested. Please try again later.", 429, retry_after=3600)
 
-    channel, user, err = _find_user(request.data.get("identifier"))
+    channel, user, err = accounts.find_user(request.data.get("identifier"))
     if err:
         return fail(err, errors={"identifier": err})
     # The same answer whether or not the account exists, and when no new code is sent.
@@ -334,29 +255,8 @@ def reset_send_code(request):
         "message": f"If this {'email address' if channel == 'email' else 'mobile number'} is registered, "
                    "we sent a verification code to it.",
     })
-    if not user:
-        return sent
-
-    now = timezone.now()
-    recent = PasswordResetCode.objects.filter(user=user, purpose="reset", created_at__gte=now - timedelta(hours=1))
-    last = recent.first()  # newest first
-    if last and (now - last.created_at).total_seconds() < settings.RESET_RESEND_COOLDOWN_SECONDS:
-        return sent
-    if recent.count() >= settings.RESET_MAX_SENDS_PER_HOUR:
-        return sent
-
-    code = f"{secrets.randbelow(10 ** 6):06d}"
-    record = PasswordResetCode.objects.create(
-        user=user, channel=channel, code_hash=_hash_code(user, code),
-        expires_at=now + timedelta(seconds=settings.RESET_CODE_TTL_SECONDS),
-    )
-    try:
-        _send_reset_code(user, channel, code)
-    except Exception:  # noqa: BLE001
-        # Answered like an unknown account, or an outage would show who is registered.
-        # The code is deleted, so the person may ask again at once.
-        log.exception("Could not send reset code to user %s", user.pk)
-        record.delete()
+    if user:
+        accounts.issue_reset_code(user, channel)
     return sent
 
 
@@ -372,37 +272,23 @@ def reset_verify_code(request):
     if errors:
         return fail("Please fill out the required fields.", errors=errors)
 
-    channel, user, err = _find_user(identifier)
+    channel, user, err = accounts.find_user(identifier)
     if err:
         return fail(err, errors={"identifier": err})
     invalid = fail(INVALID_CODE, 400, errors={"code": INVALID_CODE})
-    if not user:
-        return invalid  # the same as a wrong code: this step doesn't reveal who is registered either
-    record = PasswordResetCode.objects.filter(user=user, purpose="reset", consumed=False).first()
-    if not record or record.expires_at < timezone.now() or record.attempts >= settings.RESET_MAX_ATTEMPTS:
+    # An unknown account gets the same answer as a wrong code: this step doesn't reveal who is registered either.
+    if not user or not accounts.redeem_reset_code(user, code):
         return invalid
-    PasswordResetCode.objects.filter(pk=record.pk).update(attempts=F("attempts") + 1)
-    if not hmac.compare_digest(record.code_hash, _hash_code(user, code)):
-        return invalid
-    if not PasswordResetCode.objects.filter(pk=record.pk, consumed=False).update(consumed=True):
-        return invalid  # someone used it a split second earlier
 
     # The server remembers who passed verification; the next step can't be skipped.
     request.session["reset_user_id"] = user.pk
-    request.session["reset_expires"] = time.time() + RESET_SESSION_SECONDS
+    request.session["reset_expires"] = time.time() + accounts.RESET_SESSION_SECONDS
     return ok({"redirect": "/change-password/"})
-
-
-def reset_session_valid(request):
-    return bool(
-        request.session.get("reset_user_id")
-        and request.session.get("reset_expires", 0) > time.time()
-    )
 
 
 @api_view(["POST"], auth=False)
 def reset_change_password(request):
-    if not reset_session_valid(request):
+    if not accounts.reset_session_valid(request):
         return fail("Your reset session expired. Please request a new code.", 403, redirect="/reset-password/")
 
     password = request.data.get("password") or ""
@@ -420,12 +306,9 @@ def reset_change_password(request):
     user = User.objects.filter(pk=request.session["reset_user_id"], is_active=True).first()
     if not user:
         return fail("Your reset session expired. Please request a new code.", 403, redirect="/reset-password/")
-    user.set_password(password)
-    user.save(update_fields=["password"])
-    invalidate_user_sessions(user)
+    accounts.set_new_password(user, password)
     request.session.pop("reset_user_id", None)
     request.session.pop("reset_expires", None)
-    audit(user, "password_reset", user)
     return ok({"message": "Your password has been changed successfully.", "redirect": "/login/?pwchanged=1"})
 
 
@@ -489,8 +372,6 @@ def change_password(request):
     if errors:
         return fail("Please fix the highlighted fields.", errors=errors)
 
-    request.user.set_password(password)
-    request.user.save(update_fields=["password"])
+    accounts.change_password(request.user, password)
     update_session_auth_hash(request, request.user)  # keep this session, drop the others
-    audit(request.user, "password_changed", request.user)
     return ok({"message": "Password changed successfully."})
