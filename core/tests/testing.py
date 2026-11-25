@@ -12,8 +12,8 @@ from unittest.mock import patch
 import numpy as np
 from PIL import Image
 
-from .idscan import faces, storage
-from .idscan.ocr import Line
+from core.idscan import faces, storage
+from core.idscan.ocr import Line
 
 ANA, BEN = 10, 20  # two different people
 
@@ -104,6 +104,6 @@ def fake_storage():
 
 
 FAKE_ENGINES = {
-    "OCR_PROVIDER": "core.testing.FakeOCR",
-    "FACE_PROVIDER": "core.testing.FakeFaces",
+    "OCR_PROVIDER": "core.tests.testing.FakeOCR",
+    "FACE_PROVIDER": "core.tests.testing.FakeFaces",
 }

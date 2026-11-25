@@ -22,8 +22,8 @@ from django.core.management import call_command
 from django.test import SimpleTestCase, override_settings
 from PIL import Image, ImageDraw
 
-from .idscan import faces, liveness, mapping, preprocess, storage
-from .testing import FAKE_ENGINES, FakeOCR, lines, picture
+from core.idscan import faces, liveness, mapping, preprocess, storage
+from core.tests.testing import FAKE_ENGINES, FakeOCR, lines, picture
 
 TEMPLATE = settings.ID_TEMPLATES["batstateu"]
 MODELS_HERE = all((Path(settings.FACE_MODEL_DIR) / name).is_file()
@@ -218,7 +218,7 @@ class MappingTests(SimpleTestCase):
 
     def test_check_id_template_command_prints_the_lines_and_the_fields(self):
         out = io.StringIO()
-        with tempfile.TemporaryDirectory() as folder, override_settings(OCR_PROVIDER="core.testing.FakeOCR"):
+        with tempfile.TemporaryDirectory() as folder, override_settings(OCR_PROVIDER="core.tests.testing.FakeOCR"):
             photo = Path(folder) / "card.png"
             photo.write_bytes(picture())
             FakeOCR.lines = lines("BATANGAS STATE UNIVERSITY", "REYES, ANA", "SR-CODE: 21-00001")
@@ -313,7 +313,7 @@ class PortraitOrientationTests(SimpleTestCase):
                                score=0.95 if upright else 0.87)]
 
     def test_the_turn_the_detector_is_surest_of_is_used(self):
-        from .registration import _find_portrait
+        from core.registration import _find_portrait
 
         upright = np.zeros((120, 200, 3), np.uint8)
         upright[0, 0] = 255
@@ -323,7 +323,7 @@ class PortraitOrientationTests(SimpleTestCase):
             self.assertEqual((image.shape, int(image[0, 0, 0]), face.score), ((120, 200, 3), 255, 0.95), turns)
 
     def test_no_usable_portrait(self):
-        from .registration import _find_portrait
+        from core.registration import _find_portrait
 
         class NoFaces:
             def detect(self, image):

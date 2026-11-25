@@ -15,12 +15,12 @@ from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 from PIL import Image
 
-from . import registration, registration_fields as rf
-from .idscan import faces, mapping, storage
-from .models import (
+from core import registration, registration_fields as rf
+from core.idscan import faces, mapping, storage
+from core.models import (
     IDDocument, RegistrationDraft, User, VerificationKind as Kind, VerificationOutcome as Outcome, VerificationRecord,
 )
-from .testing import ANA, BEN, FAKE_ENGINES, FakeOCR, fake_storage, lines, picture
+from core.tests.testing import ANA, BEN, FAKE_ENGINES, FakeOCR, fake_storage, lines, picture
 
 PASSWORD = "Strong@123"
 CARD = lines(

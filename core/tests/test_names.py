@@ -1,8 +1,8 @@
 """Run with:  python manage.py test core.tests_names   (pure functions, no database)"""
 from django.test import SimpleTestCase
 
-from . import names, registration_fields as rf
-from .names import COMMA, NO_COMMA, parse_name
+from core import names, registration_fields as rf
+from core.names import COMMA, NO_COMMA, parse_name
 
 
 class CommaFormatTests(SimpleTestCase):

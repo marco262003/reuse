@@ -15,12 +15,12 @@ from django.db import connection, transaction
 from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
-from . import services
-from .models import (
+from core import services
+from core.models import (
     Borrowing, BorrowingStatus, BorrowRequest, Delivery, DeliveryStatus, Item, ItemSubscription, Notification, NotificationType,
     PasswordResetCode, RequestStatus, User,
 )
-from .notifications import create_notification, deliver_one
+from core.notifications import create_notification, deliver_one
 
 PASSWORD = "Strong@123"
 
@@ -71,7 +71,7 @@ class LoginPasswordTests(TestCase):
 
     def test_email_verification_link(self):
         user = make_user(verified=False)
-        from .api_auth import make_verify_token
+        from core.api_auth import make_verify_token
         res = self.client.get(f"/verify-email/{make_verify_token(user)}/")
         self.assertEqual(res.status_code, 302)
         user.refresh_from_db()
@@ -100,7 +100,7 @@ class LoginPasswordTests(TestCase):
         self.assertEqual(res.status_code, 429)
 
     def test_a_proxy_without_behind_proxy_set_is_reported_once(self):
-        from . import security
+        from core import security
         with patch.object(security, "_proxy_warning_shown", False), self.assertLogs("core.security", "WARNING") as logs:
             self.client.get("/login/", HTTP_X_FORWARDED_FOR="203.0.113.9")
             self.client.get("/login/", HTTP_X_FORWARDED_FOR="203.0.113.9")

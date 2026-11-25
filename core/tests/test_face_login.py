@@ -16,13 +16,13 @@ from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 from PIL import Image
 
-from . import face_login
-from .api_auth import FACE_MESSAGES
-from .models import (
+from core import face_login
+from core.api_auth import FACE_MESSAGES
+from core.models import (
     Notification, NotificationType, PasswordResetCode, User, VerificationKind as Kind,
     VerificationOutcome as Outcome, VerificationRecord,
 )
-from .testing import ANA, BEN, FAKE_ENGINES, FakeOCR, fake_storage, frame, lines, picture, template_for
+from core.tests.testing import ANA, BEN, FAKE_ENGINES, FakeOCR, fake_storage, frame, lines, picture, template_for
 
 PASSWORD = "Strong@123"
 LIVE = {"center": 0.0, "left": 0.25, "right": -0.25}  # how a real head moves for each prompt
@@ -330,7 +330,7 @@ class AccountsWithoutAFaceTests(FaceLoginCase):
             self.assertEqual(post(other, "/api/auth/enroll-id/", {"consent": True}).status_code, 409)
 
     def test_a_warning_when_faces_are_sealed_with_a_key_made_from_secret_key(self):
-        from .apps import face_key_is_set
+        from core.apps import face_key_is_set
         with self.settings(DEBUG=False, FACE_TEMPLATE_KEY=""):
             self.assertEqual([w.id for w in face_key_is_set(None)], ["core.W001"])
         with self.settings(DEBUG=False, FACE_TEMPLATE_KEY="some-key"):

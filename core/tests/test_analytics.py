@@ -7,8 +7,8 @@ from datetime import timedelta
 from django.test import TestCase
 from django.utils import timezone
 
-from . import analytics
-from .models import (
+from core import analytics
+from core.models import (
     Borrowing, BorrowingStatus, BorrowRequest, Item, RequestStatus, User, next_public_id,
 )
 
