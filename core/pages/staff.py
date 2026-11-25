@@ -4,10 +4,12 @@ from datetime import timedelta
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.conf import settings
+from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Case, Count, Q, Sum, When
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 
 from ..logic import accounts, alerts, analytics, face_login
@@ -22,6 +24,16 @@ from ..logic.borrowing import (
 
 def _ctx(request, title, **extra):
     return {"admin_title": title, "admin_user": request.user, **_badge_counts(request.user, timezone.now()), **extra}
+
+
+def _back(request, name, *args):
+    """Back to a staff list with the search, filter and page the action was sent from (only a query string is carried)."""
+    url = reverse(name, args=args)
+    return redirect(f"{url}?{request.GET.urlencode()}" if request.GET else url)
+
+
+def _page(request, rows):
+    return Paginator(rows, 25).get_page(request.GET.get("page"))  # get_page turns bad or too-high numbers into a real page
 
 
 def _badge_counts(user, now):
@@ -80,7 +92,8 @@ def items(request):
     if status == "active": qs = qs.filter(is_active=True)
     elif status == "archived": qs = qs.filter(is_active=False)
     elif status == "repair": qs = qs.filter(repair_qty__gt=0)
-    return render(request, "admin/items.html", _ctx(request, "Manage Items", items=qs, q=q, status=status, categories=Category.choices, conditions=Condition.choices, edit_item=Item.objects.filter(pk=request.GET.get("edit", "")).first() if request.GET.get("edit", "").isdigit() else None))
+    page = _page(request, qs)
+    return render(request, "admin/items.html", _ctx(request, "Manage Items", items=page, page_obj=page, q=q, status=status, categories=Category.choices, conditions=Condition.choices, edit_item=Item.objects.filter(pk=request.GET.get("edit", "")).first() if request.GET.get("edit", "").isdigit() else None))
 
 
 @staff_member_required(login_url="login")
@@ -150,7 +163,7 @@ def item_toggle(request, item_id):
         item.save(update_fields=["is_active"])
         audit(request.user, "item_activated" if item.is_active else "item_archived", item)
         messages.success(request, f"{item.name} {'activated' if item.is_active else 'archived'}.")
-    return redirect("staff_items")
+    return _back(request, "staff_items")
 
 
 @staff_member_required(login_url="login")
@@ -163,7 +176,8 @@ def requests_list(request):
     qs = qs.annotate(queue=Case(
         When(status=RequestStatus.PENDING, then=0), When(status=RequestStatus.APPROVED, then=1), default=2,
     )).order_by("queue", "-created_at", "-id")
-    return render(request, "admin/requests.html", _ctx(request, "Borrowing Requests", requests=qs.distinct(), q=q, status=status, statuses=RequestStatus.choices))
+    page = _page(request, qs.distinct())
+    return render(request, "admin/requests.html", _ctx(request, "Borrowing Requests", requests=page, page_obj=page, q=q, status=status, statuses=RequestStatus.choices))
 
 
 @staff_member_required(login_url="login")
@@ -179,7 +193,7 @@ def request_action(request, request_id, action):
         messages.success(request, f"{req.request_id}: action completed.")
     except ServiceError as exc:
         messages.error(request, exc.message)
-    return redirect("staff_requests")
+    return _back(request, "staff_requests")
 
 
 @staff_member_required(login_url="login")
@@ -194,7 +208,8 @@ def borrowings(request):
     elif status == "due_soon": qs = qs.filter(status=BorrowingStatus.ACTIVE, due_at__gte=timezone.now(), due_at__lte=timezone.now()+timedelta(hours=24))
     now = timezone.now()
     due_soon_ids = set(qs.filter(status=BorrowingStatus.ACTIVE, due_at__gte=now, due_at__lte=now + timedelta(hours=24)).values_list("pk", flat=True))
-    return render(request, "admin/borrowings.html", _ctx(request, "Active Borrowings", borrowings=qs.distinct(), q=q, status=status, now=now, due_soon_ids=due_soon_ids))
+    page = _page(request, qs.distinct())
+    return render(request, "admin/borrowings.html", _ctx(request, "Active Borrowings", borrowings=page, page_obj=page, q=q, status=status, now=now, due_soon_ids=due_soon_ids))
 
 
 @staff_member_required(login_url="login")
@@ -209,7 +224,8 @@ def return_management(request):
     elif status == "overdue": qs = qs.filter(status=BorrowingStatus.ACTIVE, due_at__lt=now)
     elif status == "due_soon": qs = qs.filter(status=BorrowingStatus.ACTIVE, due_at__gte=now, due_at__lte=now + timedelta(hours=24))
     due_soon_ids = set(qs.filter(status=BorrowingStatus.ACTIVE, due_at__gte=now, due_at__lte=now + timedelta(hours=24)).values_list("pk", flat=True))
-    return render(request, "admin/borrowings.html", _ctx(request, "Return Management", borrowings=qs.distinct(), q=q, status=status, now=now, due_soon_ids=due_soon_ids))
+    page = _page(request, qs.distinct())
+    return render(request, "admin/borrowings.html", _ctx(request, "Return Management", borrowings=page, page_obj=page, q=q, status=status, now=now, due_soon_ids=due_soon_ids))
 
 
 @staff_member_required(login_url="login")
@@ -223,7 +239,7 @@ def return_action(request, borrowing_id):
             messages.success(request, f"Return {borrowing.borrowing_id} confirmed.")
         except (ServiceError, ValueError) as exc:
             messages.error(request, getattr(exc, "message", str(exc)))
-    return redirect("staff_returns" if request.POST.get("return_to") == "returns" else "staff_borrowings")
+    return _back(request, "staff_returns" if request.POST.get("return_to") == "returns" else "staff_borrowings")
 
 
 def _name_matches(q, prefix=""):
@@ -251,7 +267,8 @@ def users(request):
     qs = User.objects.filter(is_superuser=False).order_by("last_name", "first_name")
     if q: qs = qs.filter(_name_matches(q))
     if user_type in UserType.values: qs = qs.filter(user_type=user_type)
-    return render(request, "admin/users.html", _ctx(request, "User Management", users=qs, q=q, user_type=user_type, user_types=UserType.choices))
+    page = _page(request, qs)
+    return render(request, "admin/users.html", _ctx(request, "User Management", users=page, page_obj=page, q=q, user_type=user_type, user_types=UserType.choices))
 
 
 @staff_member_required(login_url="login")
@@ -333,7 +350,7 @@ def user_toggle(request, user_id):
             user.save(update_fields=["is_active"])
             audit(request.user, "account_activated", user)
             messages.success(request, f"{user.full_name} activated.")
-    return redirect("staff_users")
+    return _back(request, "staff_users")
 
 
 @staff_member_required(login_url="login")

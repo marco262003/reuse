@@ -19,8 +19,9 @@
       <td>{{ b.picked_up_at|date:"M d, Y · g:i A" }}</td>
       <td {% if b.status == 'active' and b.is_overdue %}class="text-alert"{% endif %}>{{ b.due_at|date:"M d, Y · g:i A" }}</td>
       <td><span class="status {% if b.status == 'returned' %}{% elif b.is_overdue %}overdue{% elif b.pk in due_soon_ids %}due_soon{% endif %}">{% if b.status == 'returned' %}Returned{% elif b.is_overdue %}Overdue{% elif b.pk in due_soon_ids %}Due Soon{% else %}Active{% endif %}</span></td>
-      <td>{% if b.status == 'active' and b.user_id == request.user.pk %}<span class="muted">Your own borrowing · another admin must confirm the return</span>{% elif b.status == 'active' %}<form method="post" action="{% url 'staff_return_action' b.pk %}" class="rowactions">{% csrf_token %}{% if request.resolver_match.url_name == 'staff_returns' %}<input type="hidden" name="return_to" value="returns">{% endif %}<select name="condition" aria-label="Returned condition"><option value="good">Good</option><option value="fair">Fair</option><option value="poor">Needs repair</option></select><button class="btn btn-sm" type="submit">Confirm</button></form>{% else %}<span class="muted">Completed · {{ b.return_id }}</span>{% endif %}</td>
+      <td>{% if b.status == 'active' and b.user_id == request.user.pk %}<span class="muted">Your own borrowing · another admin must confirm the return</span>{% elif b.status == 'active' %}<form method="post" action="{% url 'staff_return_action' b.pk %}?{{ request.GET.urlencode }}" class="rowactions">{% csrf_token %}{% if request.resolver_match.url_name == 'staff_returns' %}<input type="hidden" name="return_to" value="returns">{% endif %}<select name="condition" aria-label="Returned condition"><option value="good">Good</option><option value="fair">Fair</option><option value="poor">Needs repair</option></select><button class="btn btn-sm" type="submit">Confirm</button></form>{% else %}<span class="muted">Completed · {{ b.return_id }}</span>{% endif %}</td>
     </tr>{% empty %}<tr><td colspan="7" class="empty">No borrowings found.</td></tr>{% endfor %}</tbody>
   </table>
 </div>
+{% include "admin/partials/pager.html" %}
 {% endblock %}

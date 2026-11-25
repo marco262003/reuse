@@ -271,6 +271,7 @@ td a.btn:hover { text-decoration: none; }
 .toolbar { display: flex; gap: 9px; margin-bottom: 12px; flex-wrap: wrap; align-items: center; }
 .toolbar input, .toolbar select { border: 1px solid #e7e1e5; background: #fff; border-radius: 7px; padding: 10px 11px; font-size: 10px; color: #4e474e; }
 .toolbar input { flex: 1; min-width: 120px; }
+.pager { display: flex; gap: 10px; align-items: center; justify-content: flex-end; margin-top: 12px; font-size: 11px; }
 .toolbar input:focus, .toolbar select:focus { outline: none; border-color: var(--maroon); box-shadow: 0 0 0 3px var(--soft); }
 .searchbox { position: relative; flex: 1; min-width: 160px; display: flex; }
 .searchbox input { width: 100%; padding-right: 38px; }

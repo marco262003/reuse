@@ -100,3 +100,32 @@ class SidebarNumberTests(StaffCase):
         self.assertNotContains(page, 'href="/admin/"')
         self.assertContains(page, 'href="/admin/password_change/"')
         self.assertEqual(self.client.get("/admin/").status_code, 200)
+
+
+class ListTests(StaffCase):
+    def test_actions_return_to_the_same_search_filter_and_page(self):
+        req = make_request(self.juan, self.item)
+        page = self.client.get("/admin-dashboard/requests/?q=Projector")
+        self.assertContains(page, f'action="/admin-dashboard/requests/{req.pk}/approve/?q=Projector"')
+        res = self.client.post(f"/admin-dashboard/requests/{req.pk}/approve/?q=Projector&status=pending&page=1")
+        self.assertRedirects(res, "/admin-dashboard/requests/?q=Projector&status=pending&page=1", fetch_redirect_response=False)
+        b = make_borrowing(self.juan, self.item, due_in=timedelta(days=1))
+        res = self.client.post(f"/admin-dashboard/borrowings/{b.pk}/return/?q=Juan", {"condition": "good"})
+        self.assertRedirects(res, "/admin-dashboard/borrowings/?q=Juan", fetch_redirect_response=False)
+        res = self.client.post(f"/admin-dashboard/users/{self.juan.pk}/toggle/?q=cruz&type=student")
+        self.assertRedirects(res, "/admin-dashboard/users/?q=cruz&type=student", fetch_redirect_response=False)
+        res = self.client.post(f"/admin-dashboard/items/{self.item.pk}/toggle/?q=Proj&status=active")
+        self.assertRedirects(res, "/admin-dashboard/items/?q=Proj&status=active", fetch_redirect_response=False)
+
+    def test_long_lists_come_in_pages_of_25_that_keep_the_filter(self):
+        Item.objects.bulk_create([Item(name=f"Chair {n:02d}", category=Category.TOOLS, total_qty=1) for n in range(30)])
+        first = self.client.get("/admin-dashboard/items/?q=Chair")
+        self.assertEqual(len(first.context["items"]), 25)
+        self.assertRegex(first.content.decode(), r'href="\?q=Chair&(amp;)?page=2"')
+        self.assertEqual(len(self.client.get("/admin-dashboard/items/?q=Chair&page=2").context["items"]), 5)
+
+    def test_page_numbers_past_the_end_or_not_numbers_still_show_a_page(self):
+        make_request(self.juan, self.item)
+        for page in ("99", "abc", "-1"):
+            with self.subTest(page=page):
+                self.assertEqual(self.client.get(f"/admin-dashboard/requests/?status=pending&page={page}").status_code, 200)
