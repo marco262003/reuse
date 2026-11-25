@@ -10,8 +10,8 @@ from django.db import IntegrityError, connection, transaction
 from django.db.models import F
 from django.utils import timezone
 
-from .models import Delivery, DeliveryChannel, DeliveryStatus, Notification
-from .integrations.sms_textbee import SMSNotConfigured, send_sms
+from ..models import Delivery, DeliveryChannel, DeliveryStatus, Notification
+from ..integrations.sms_textbee import SMSNotConfigured, send_sms
 
 log = logging.getLogger(__name__)
 

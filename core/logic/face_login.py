@@ -23,12 +23,12 @@ from django.db.models import F
 from django.utils import timezone
 from PIL import Image
 
-from . import idscan
-from .idscan import faces, liveness
-from .models import NotificationType, PasswordResetCode, User, VerificationKind as Kind, VerificationOutcome as Outcome
+from .. import idscan
+from ..idscan import faces, liveness
+from ..models import NotificationType, PasswordResetCode, User, VerificationKind as Kind, VerificationOutcome as Outcome
 from .notifications import create_notification
 from .registration import client_ip, record
-from .services import ServiceError
+from .borrowing import ServiceError
 
 log = logging.getLogger(__name__)
 

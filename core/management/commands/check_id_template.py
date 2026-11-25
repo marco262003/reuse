@@ -9,7 +9,8 @@ from pathlib import Path
 
 from django.core.management.base import BaseCommand, CommandError
 
-from core import idscan, registration
+from core import idscan
+from core.logic import registration
 from core.idscan import faces, mapping, preprocess
 
 

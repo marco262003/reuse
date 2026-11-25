@@ -5,8 +5,8 @@ from django.contrib.auth.forms import UserChangeForm, UserCreationForm
 from .models import (
     AuditLog, Borrowing, BorrowRequest, Delivery, Item, ItemSubscription, Notification, User, VerificationRecord,
 )
-from .security import invalidate_user_sessions
-from .services import (
+from .logic.security import invalidate_user_sessions
+from .logic.borrowing import (
     ServiceError, approve_request, audit, cancel_reservation_as_admin, close_open_requests, confirm_pickup,
     confirm_return, item_stock_changed, reject_request,
 )

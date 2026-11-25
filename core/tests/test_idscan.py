@@ -236,7 +236,7 @@ class MappingTests(SimpleTestCase):
         FakeOCR.pages = {240: lines("REYES, ANA", "SR-CODE: 21-00001")}  # FakeOCR picks lines by image width
         turned = lambda image, provider: (cv2.resize(image, (240, 160)), None)
         out = io.StringIO()
-        with tempfile.TemporaryDirectory() as folder, patch("core.registration._find_portrait", turned):
+        with tempfile.TemporaryDirectory() as folder, patch("core.logic.registration._find_portrait", turned):
             photo = Path(folder) / "card.png"
             photo.write_bytes(picture(size=(200, 160)))
             call_command("check_id_template", str(photo), stdout=out)
@@ -314,7 +314,7 @@ class PortraitOrientationTests(SimpleTestCase):
                                score=0.95 if upright else 0.87)]
 
     def test_the_turn_the_detector_is_surest_of_is_used(self):
-        from core.registration import _find_portrait
+        from core.logic.registration import _find_portrait
 
         upright = np.zeros((120, 200, 3), np.uint8)
         upright[0, 0] = 255
@@ -324,7 +324,7 @@ class PortraitOrientationTests(SimpleTestCase):
             self.assertEqual((image.shape, int(image[0, 0, 0]), face.score), ((120, 200, 3), 255, 0.95), turns)
 
     def test_no_usable_portrait(self):
-        from core.registration import _find_portrait
+        from core.logic.registration import _find_portrait
 
         class NoFaces:
             def detect(self, image):

@@ -2,7 +2,7 @@ import os
 
 from django.core.management.base import BaseCommand, CommandError
 
-from core import validators as v
+from core.logic import validators as v
 from core.models import User
 
 

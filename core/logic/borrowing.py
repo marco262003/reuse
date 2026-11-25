@@ -9,7 +9,7 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
-from .models import (
+from ..models import (
     AuditLog, Borrowing, BorrowingStatus, BorrowRequest, Condition, Item, ItemSubscription,
     NotificationType, Reason, RequestStatus, next_public_id,
 )

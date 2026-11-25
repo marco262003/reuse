@@ -4,10 +4,10 @@ from django.contrib.auth.decorators import login_required
 from django.shortcuts import redirect, render
 from django.views.decorators.csrf import ensure_csrf_cookie
 
-from . import registration_fields as rf
+from .logic import registration_fields as rf
 from .api_auth import read_verify_token, reset_session_valid
 from .models import Category, NotificationType
-from .notifications import create_notification
+from .logic.notifications import create_notification
 
 
 def _guest_page(template, context=None):

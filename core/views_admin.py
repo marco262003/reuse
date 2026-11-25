@@ -11,16 +11,16 @@ from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 
-from . import analytics, face_login, names, registration, validators as v
+from .logic import analytics, face_login, names, registration, validators as v
 from .models import (
     AuditLog, Borrowing, BorrowingStatus, BorrowRequest, Category, Condition,
     Delivery, Item, Notification, RequestStatus, User, UserType,
 )
-from .services import (
+from .logic.borrowing import (
     ServiceError, approve_request, audit, cancel_reservation_as_admin, close_open_requests,
     confirm_pickup, confirm_return, reject_request,
 )
-from .security import invalidate_user_sessions
+from .logic.security import invalidate_user_sessions
 
 
 def _ctx(request, title, **extra):
@@ -134,7 +134,7 @@ def item_save(request):
                 item.image = uploaded_image
             item.full_clean()
             item.save()
-            from .services import item_stock_changed
+            from .logic.borrowing import item_stock_changed
             item_stock_changed(item, was_available)
             audit(request.user, "item_created" if not item_id else "item_updated", item)
         messages.success(request, f"{item.name} saved successfully.")

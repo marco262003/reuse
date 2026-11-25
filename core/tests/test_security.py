@@ -194,7 +194,7 @@ class StaffWhoAlsoBorrowTests(TestCase):
         self.assertEqual(self.req.status, "approved")
 
     def test_cannot_confirm_own_pickup_or_return(self):
-        from core.services import ServiceError, approve_request, confirm_pickup, confirm_return
+        from core.logic.borrowing import ServiceError, approve_request, confirm_pickup, confirm_return
         approve_request(self.req.pk, self.other_admin)
         self.act("pickup")
         self.req.refresh_from_db()
@@ -238,7 +238,7 @@ class QuickWinRulesTests(TestCase):
         self.item = Item.objects.create(name="Projector", category="av", total_qty=3)
 
     def make_request(self, borrow_in=timedelta(hours=2), status="pending", user=None):
-        from core.services import approve_request
+        from core.logic.borrowing import approve_request
         now = timezone.now()
         n = BorrowRequest.objects.count() + 1
         req = BorrowRequest.objects.create(
@@ -276,7 +276,7 @@ class QuickWinRulesTests(TestCase):
 
     # --- B1/B2: stale requests -------------------------------------------------
     def test_stale_pending_and_unclaimed_reservations_are_closed_and_stock_returns(self):
-        from core.services import expire_stale_requests
+        from core.logic.borrowing import expire_stale_requests
         old_pending = self.make_request(borrow_in=-timedelta(hours=30))
         old_reserved = self.make_request(borrow_in=-timedelta(hours=30), status="approved")
         fresh = self.make_request(borrow_in=timedelta(hours=2), status="approved")
@@ -298,7 +298,7 @@ class QuickWinRulesTests(TestCase):
         self.assertIn("1 unclaimed reservation(s) released", out.getvalue())
 
     def test_request_past_its_borrow_time_cannot_be_approved(self):
-        from core.services import ServiceError, approve_request
+        from core.logic.borrowing import ServiceError, approve_request
         req = self.make_request(borrow_in=-timedelta(hours=30))
         with self.assertRaisesMessage(ServiceError, "has passed"):
             approve_request(req.pk, self.boss)
@@ -319,7 +319,7 @@ class QuickWinRulesTests(TestCase):
 
     # --- B6: archived items and deactivated users -------------------------------
     def test_archived_items_and_deactivated_users_are_not_lent(self):
-        from core.services import ServiceError, approve_request, confirm_pickup
+        from core.logic.borrowing import ServiceError, approve_request, confirm_pickup
         req = self.make_request()
         Item.objects.filter(pk=self.item.pk).update(is_active=False)
         with self.assertRaisesMessage(ServiceError, "archived"):
@@ -332,7 +332,7 @@ class QuickWinRulesTests(TestCase):
 
     # --- B8: return condition ----------------------------------------------------
     def test_return_condition_must_be_a_real_condition(self):
-        from core.services import confirm_pickup
+        from core.logic.borrowing import confirm_pickup
         reserved = self.make_request(status="approved")
         borrowing = confirm_pickup(reserved.pk, self.boss)
         c = Client()

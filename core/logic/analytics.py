@@ -18,7 +18,7 @@ from datetime import timedelta
 from django.db.models import Count, Min, Sum
 from django.utils import timezone
 
-from .models import Borrowing, BorrowingStatus, BorrowRequest, Item, RequestStatus
+from ..models import Borrowing, BorrowingStatus, BorrowRequest, Item, RequestStatus
 
 HISTORY_WEEKS = 12
 HORIZON_WEEKS = 4

@@ -6,7 +6,7 @@ cannot be found is left out, and the person types it.
 import re
 from dataclasses import dataclass, field
 
-from ..names import NO_COMMA, parse_name
+from ..logic.names import NO_COMMA, parse_name
 
 LABELLED = 1.0  # the value followed its printed label
 PATTERN = 0.8   # the value matched the template's pattern

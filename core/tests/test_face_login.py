@@ -16,7 +16,7 @@ from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 from PIL import Image
 
-from core import face_login
+from core.logic import face_login
 from core.api_auth import FACE_MESSAGES
 from core.models import (
     Notification, NotificationType, PasswordResetCode, User, VerificationKind as Kind,

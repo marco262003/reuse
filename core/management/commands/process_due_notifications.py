@@ -15,9 +15,9 @@ from django.db.models import Q
 from django.utils import timezone
 
 from core.models import Borrowing, BorrowingStatus, Delivery, DeliveryStatus, NotificationType
-from core.notifications import STUCK_AFTER, create_notification, deliver_one
-from core.registration import purge_expired_drafts
-from core.services import expire_stale_requests
+from core.logic.notifications import STUCK_AFTER, create_notification, deliver_one
+from core.logic.registration import purge_expired_drafts
+from core.logic.borrowing import expire_stale_requests
 
 
 class Command(BaseCommand):

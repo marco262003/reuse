@@ -15,12 +15,12 @@ from django.db import connection, transaction
 from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
-from core import services
+from core.logic import borrowing as borrowing_logic
 from core.models import (
     Borrowing, BorrowingStatus, BorrowRequest, Delivery, DeliveryStatus, Item, ItemSubscription, Notification, NotificationType,
     PasswordResetCode, RequestStatus, User,
 )
-from core.notifications import create_notification, deliver_one
+from core.logic.notifications import create_notification, deliver_one
 
 PASSWORD = "Strong@123"
 
@@ -100,8 +100,8 @@ class LoginPasswordTests(TestCase):
         self.assertEqual(res.status_code, 429)
 
     def test_a_proxy_without_behind_proxy_set_is_reported_once(self):
-        from core import security
-        with patch.object(security, "_proxy_warning_shown", False), self.assertLogs("core.security", "WARNING") as logs:
+        from core.logic import security
+        with patch.object(security, "_proxy_warning_shown", False), self.assertLogs("core.logic.security", "WARNING") as logs:
             self.client.get("/login/", HTTP_X_FORWARDED_FOR="203.0.113.9")
             self.client.get("/login/", HTTP_X_FORWARDED_FOR="203.0.113.9")
         self.assertEqual(len(logs.records), 1)
@@ -243,13 +243,13 @@ class InventoryFlowTests(TestCase):
         req = BorrowRequest.objects.get(request_id=self.submit(quantity=2).json()["request"]["id"])
 
         with self.captureOnCommitCallbacks(execute=True):
-            services.approve_request(req.pk, self.admin)
+            borrowing_logic.approve_request(req.pk, self.admin)
         self.item.refresh_from_db()
         self.assertEqual((self.item.reserved_qty, self.item.available_qty), (2, 1))
         req.refresh_from_db()
         self.assertEqual(req.approval_id, "A00001")
 
-        borrowing = services.confirm_pickup(req.pk, self.admin)
+        borrowing = borrowing_logic.confirm_pickup(req.pk, self.admin)
         self.assertEqual(borrowing.borrowing_id, "B00001")
         self.item.refresh_from_db()
         self.assertEqual((self.item.reserved_qty, self.item.borrowed_qty, self.item.times_borrowed), (0, 2, 1))
@@ -258,7 +258,7 @@ class InventoryFlowTests(TestCase):
         self.assertEqual(len(res.json()["returns"]), 1)
 
         with self.captureOnCommitCallbacks(execute=True):
-            services.confirm_return(borrowing.pk, self.admin)
+            borrowing_logic.confirm_return(borrowing.pk, self.admin)
         self.item.refresh_from_db()
         self.assertEqual((self.item.borrowed_qty, self.item.available_qty), (0, 3))
         self.assertTrue(Notification.objects.filter(user=self.user, type=NotificationType.RETURN_CONFIRMED).exists())
@@ -267,10 +267,10 @@ class InventoryFlowTests(TestCase):
     def test_dashboard_lists_reservations_ready_for_pickup(self):
         req = BorrowRequest.objects.get(request_id=self.submit().json()["request"]["id"])
         self.assertEqual(self.client.get("/api/dashboard/").json()["ready_for_pickup"], [])
-        services.approve_request(req.pk, self.admin)
+        borrowing_logic.approve_request(req.pk, self.admin)
         ready = self.client.get("/api/dashboard/").json()["ready_for_pickup"]
         self.assertEqual([r["id"] for r in ready], [req.request_id])
-        services.confirm_pickup(req.pk, self.admin)
+        borrowing_logic.confirm_pickup(req.pk, self.admin)
         self.assertEqual(self.client.get("/api/dashboard/").json()["ready_for_pickup"], [])
 
     def test_old_returns_links_go_to_borrowed_page(self):
@@ -285,9 +285,9 @@ class InventoryFlowTests(TestCase):
         second = BorrowRequest.objects.get(
             request_id=post(self.client, "/api/requests/", request_payload(self.item, 3)).json()["request"]["id"]
         )
-        services.approve_request(first.pk, self.admin)
-        with self.assertRaises(services.ServiceError):
-            services.approve_request(second.pk, self.admin)
+        borrowing_logic.approve_request(first.pk, self.admin)
+        with self.assertRaises(borrowing_logic.ServiceError):
+            borrowing_logic.approve_request(second.pk, self.admin)
         self.item.refresh_from_db()
         self.assertEqual(self.item.reserved_qty, 3)
 
@@ -297,7 +297,7 @@ class InventoryFlowTests(TestCase):
         self.assertEqual(res.json()["request"]["quantity"], 2)
 
         req = BorrowRequest.objects.get(request_id=rid)
-        services.approve_request(req.pk, self.admin)
+        borrowing_logic.approve_request(req.pk, self.admin)
         res = post(self.client, f"/api/requests/{rid}/", request_payload(self.item, 1), method="patch")
         self.assertEqual(res.status_code, 409)  # approved reservations cannot be edited
 
@@ -331,9 +331,9 @@ class InventoryFlowTests(TestCase):
         first = self.client.get(f"/api/receipts/{rid}/").json()["receipt"]
         self.assertEqual((first["id"], first["approval_id"], first["borrowing_id"], first["return_id"]), (rid, None, None, None))
 
-        services.approve_request(req.pk, self.admin)
-        borrowing = services.confirm_pickup(req.pk, self.admin)
-        services.confirm_return(borrowing.pk, self.admin)
+        borrowing_logic.approve_request(req.pk, self.admin)
+        borrowing = borrowing_logic.confirm_pickup(req.pk, self.admin)
+        borrowing_logic.confirm_return(borrowing.pk, self.admin)
         req.refresh_from_db()
         borrowing.refresh_from_db()
         ids = [rid, req.approval_id, borrowing.borrowing_id, borrowing.return_id]
@@ -383,8 +383,8 @@ class AvailabilityNotificationTests(TestCase):
         with self.captureOnCommitCallbacks(execute=True):
             self.item.repair_qty = 0
             self.item.save()
-            services.item_stock_changed(self.item, 0)
-            services.item_stock_changed(self.item, 0)  # a second trigger must not duplicate
+            borrowing_logic.item_stock_changed(self.item, 0)
+            borrowing_logic.item_stock_changed(self.item, 0)  # a second trigger must not duplicate
 
         notes = Notification.objects.filter(type=NotificationType.ITEM_AVAILABLE)
         self.assertEqual(notes.count(), 1)
@@ -431,7 +431,7 @@ class DueNotificationCommandTests(TestCase):
             )
             item.reserved_qty += 1
             item.save()
-            services.confirm_pickup(req.pk, admin)
+            borrowing_logic.confirm_pickup(req.pk, admin)
         Borrowing.objects.filter(request__request_id="R90003").update(due_at=timezone.now() - timedelta(hours=1))
 
         call_command("process_due_notifications")
@@ -450,7 +450,7 @@ class CommandSendsBeforeExitingTests(TestCase):
             request_id="R90001", user=user, item=item, quantity=1, borrow_at=timezone.now(),
             return_at=timezone.now() + timedelta(hours=3), reason="class_activity", status=RequestStatus.APPROVED,
         )
-        services.confirm_pickup(req.pk, admin)
+        borrowing_logic.confirm_pickup(req.pk, admin)
 
         with self.captureOnCommitCallbacks(execute=True):
             call_command("process_due_notifications", stdout=StringIO())
@@ -537,7 +537,7 @@ class EmailAndSmsDeliveryTests(TestCase):
         note.deliveries.filter(channel="email").update(status=DeliveryStatus.FAILED, attempts=1,
                                                        attempted_at=timezone.now() - timedelta(minutes=20))
         stale = Delivery.objects.get(notification=note, channel="email")
-        with patch("core.notifications.Delivery.objects.get_or_create", return_value=(stale, False)):
+        with patch("core.logic.notifications.Delivery.objects.get_or_create", return_value=(stale, False)):
             deliver_one(note, "email")
             deliver_one(note, "email")  # a second command run that read the same failed row
         self.assertEqual(len(mail.outbox), 1)
@@ -555,7 +555,7 @@ class BackgroundSendingTests(TransactionTestCase):
             sent_on.append(threading.current_thread())
             done.set()
 
-        with patch("core.notifications.send_mail", fake_send_mail):
+        with patch("core.logic.notifications.send_mail", fake_send_mail):
             with transaction.atomic():
                 note = create_notification(user, NotificationType.ITEM_AVAILABLE, "Projector is now available!",
                                            channels=("web", "email"))
@@ -592,7 +592,7 @@ class CustomAdminPagesTests(TestCase):
         client.force_login(user)
         first = post(client, "/api/requests/", request_payload(item)).json()["request"]["id"]
         second = post(client, "/api/requests/", request_payload(item, 2)).json()["request"]["id"]
-        services.approve_request(BorrowRequest.objects.get(request_id=second).pk, self.admin)
+        borrowing_logic.approve_request(BorrowRequest.objects.get(request_id=second).pk, self.admin)
         listed = [r.request_id for r in self.client.get("/admin-dashboard/requests/").context["requests"]]
         self.assertEqual(listed, [first, second])
 

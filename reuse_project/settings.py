@@ -85,7 +85,7 @@ INSTALLED_APPS = [
 
 # --- Middleware ---------------------------------------------------------------
 MIDDLEWARE = [
-    "core.security.real_client_address",
+    "core.logic.security.real_client_address",
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -148,7 +148,7 @@ AUTH_USER_MODEL = "core.User"
 LOGIN_URL = "login"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-# Password rules are enforced by core.validators.
+# Password rules are enforced by core.logic.validators.
 AUTH_PASSWORD_VALIDATORS = []
 
 # New passwords are hashed with Argon2. Older PBKDF2 hashes still work and are

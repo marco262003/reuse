@@ -15,7 +15,7 @@ from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 from PIL import Image
 
-from core import registration, registration_fields as rf
+from core.logic import registration, registration_fields as rf
 from core.idscan import faces, mapping
 from core.integrations import aws_s3
 from core.models import (

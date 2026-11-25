@@ -15,14 +15,15 @@ from django.db import IntegrityError, transaction
 from django.db.models import F
 from django.utils import timezone
 
-from . import idscan, names, registration_fields as rf, validators as v
-from .idscan import faces, mapping, preprocess
-from .integrations import aws_s3
-from .models import (
+from .. import idscan
+from . import names, registration_fields as rf, validators as v
+from ..idscan import faces, mapping, preprocess
+from ..integrations import aws_s3
+from ..models import (
     IDDocument, IDSide, RegistrationDraft, User, UserType, VerificationKind as Kind,
     VerificationOutcome as Outcome, VerificationRecord,
 )
-from .services import ServiceError, audit
+from .borrowing import ServiceError, audit
 
 log = logging.getLogger(__name__)
 

@@ -5,7 +5,7 @@ show another person's data (it simply answers 404).
 """
 import re
 
-from .analytics import next_available_map, user_record
+from .logic.analytics import next_available_map, user_record
 from .api import api_view, fail, ok
 from .models import (
     Borrowing, BorrowingStatus, BorrowRequest, Category, Item, ItemSubscription,
@@ -15,7 +15,7 @@ from .serializers import (
     borrowing_dict, borrowing_status, canceled_reservation_dict, iso, item_dict,
     notification_dict, request_dict,
 )
-from .services import ServiceError, cancel_request, create_request, edit_request
+from .logic.borrowing import ServiceError, cancel_request, create_request, edit_request
 
 
 def service_call(fn, *args):
