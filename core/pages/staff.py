@@ -203,36 +203,32 @@ def request_action(request, request_id, action):
     return _back(request, "staff_requests")
 
 
+def _search_borrowings(request, status):
+    """Borrowings in one status, narrowed by the search box (one filter, so the status always holds)."""
+    q = request.GET.get("q", "").strip()
+    qs = Borrowing.objects.select_related("user", "item", "request").filter(status=status)
+    if q:
+        qs = qs.filter(Q(item__name__icontains=q) | _name_matches(q, "user__") | Q(borrowing_id__icontains=q))
+    return q, qs
+
+
 @staff_member_required(login_url="login")
 def borrowings(request):
-    q, status = request.GET.get("q", "").strip(), request.GET.get("status", "all")
-    qs = Borrowing.objects.select_related("user", "item", "request")
-    if q: qs = qs.filter(item__name__icontains=q) | Borrowing.objects.select_related("user", "item", "request").filter(_name_matches(q, "user__")) | Borrowing.objects.select_related("user", "item", "request").filter(borrowing_id__icontains=q)
-    if status == "active": qs = qs.filter(status=BorrowingStatus.ACTIVE)
-    elif status == "returned":
-        qs = qs.filter(status=BorrowingStatus.RETURNED)
-    elif status == "overdue": qs = qs.filter(status=BorrowingStatus.ACTIVE, due_at__lt=timezone.now())
-    elif status == "due_soon": qs = qs.filter(status=BorrowingStatus.ACTIVE, due_at__gte=timezone.now(), due_at__lte=timezone.now()+timedelta(hours=24))
-    now = timezone.now()
-    due_soon_ids = set(qs.filter(status=BorrowingStatus.ACTIVE, due_at__gte=now, due_at__lte=now + timedelta(hours=24)).values_list("pk", flat=True))
-    page = _page(request, qs.distinct())
-    return render(request, "admin/borrowings.html", _ctx(request, "Active Borrowings", borrowings=page, page_obj=page, q=q, status=status, now=now, due_soon_ids=due_soon_ids))
+    q, qs = _search_borrowings(request, BorrowingStatus.ACTIVE)
+    status, now = request.GET.get("status", "all"), timezone.now()
+    soon = now + timedelta(hours=24)
+    if status == "overdue": qs = qs.filter(due_at__lt=now)
+    elif status == "due_soon": qs = qs.filter(due_at__gte=now, due_at__lte=soon)
+    page = _page(request, qs)
+    due_soon_ids = {b.pk for b in page if now <= b.due_at <= soon}
+    return render(request, "admin/borrowings.html", _ctx(request, "Active Borrowings", borrowings=page, page_obj=page, q=q, status=status, due_soon_ids=due_soon_ids))
 
 
 @staff_member_required(login_url="login")
 def return_management(request):
-    q, status = request.GET.get("q", "").strip(), request.GET.get("status", "all")
-    qs = Borrowing.objects.select_related("user", "item", "request")
-    if q:
-        qs = qs.filter(item__name__icontains=q) | Borrowing.objects.select_related("user", "item", "request").filter(_name_matches(q, "user__")) | Borrowing.objects.select_related("user", "item", "request").filter(borrowing_id__icontains=q)
-    now = timezone.now()
-    if status == "active": qs = qs.filter(status=BorrowingStatus.ACTIVE)
-    elif status == "returned": qs = qs.filter(status=BorrowingStatus.RETURNED)
-    elif status == "overdue": qs = qs.filter(status=BorrowingStatus.ACTIVE, due_at__lt=now)
-    elif status == "due_soon": qs = qs.filter(status=BorrowingStatus.ACTIVE, due_at__gte=now, due_at__lte=now + timedelta(hours=24))
-    due_soon_ids = set(qs.filter(status=BorrowingStatus.ACTIVE, due_at__gte=now, due_at__lte=now + timedelta(hours=24)).values_list("pk", flat=True))
-    page = _page(request, qs.distinct())
-    return render(request, "admin/borrowings.html", _ctx(request, "Return Management", borrowings=page, page_obj=page, q=q, status=status, now=now, due_soon_ids=due_soon_ids))
+    q, qs = _search_borrowings(request, BorrowingStatus.RETURNED)
+    page = _page(request, qs.order_by("-returned_at", "-id"))
+    return render(request, "admin/returns.html", _ctx(request, "Returns & Records", borrowings=page, page_obj=page, q=q))
 
 
 @staff_member_required(login_url="login")
@@ -246,7 +242,7 @@ def return_action(request, borrowing_id):
             messages.success(request, f"Return {borrowing.borrowing_id} confirmed.")
         except (ServiceError, ValueError) as exc:
             messages.error(request, getattr(exc, "message", str(exc)))
-    return _back(request, "staff_returns" if request.POST.get("return_to") == "returns" else "staff_borrowings")
+    return _back(request, "staff_borrowings")
 
 
 def _name_matches(q, prefix=""):

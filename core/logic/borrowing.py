@@ -335,14 +335,14 @@ def confirm_return(borrowing_pk, actor, condition=None, repair_qty=0):
         item.borrowed_qty = max(0, item.borrowed_qty - borrowing.quantity)
         repair_qty = max(0, min(int(repair_qty or 0), borrowing.quantity))
         item.repair_qty += repair_qty
-        if condition:
-            item.condition = condition
-        item.save(update_fields=["borrowed_qty", "repair_qty", "condition"])
+        # One return says nothing about the other units, so the item's overall condition is set by staff by hand.
+        item.save(update_fields=["borrowed_qty", "repair_qty"])
         borrowing.status = BorrowingStatus.RETURNED
         borrowing.returned_at = timezone.now()
         borrowing.return_id = next_public_id("RT")
         borrowing.save()
-        audit(actor, "return_confirmed", borrowing, {"return_id": borrowing.return_id, "to_repair": repair_qty})
+        audit(actor, "return_confirmed", borrowing,
+              {"return_id": borrowing.return_id, "to_repair": repair_qty, "condition": condition})
         create_notification(
             borrowing.user, NotificationType.RETURN_CONFIRMED,
             f"Your return of {item.name} has been confirmed.", borrowing=borrowing,

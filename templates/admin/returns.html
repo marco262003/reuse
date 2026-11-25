@@ -1,0 +1,26 @@
+{% extends "admin/base_admin.html" %}
+{% block title %}Returns &amp; Records{% endblock %}
+{% block crumb %}Returns &amp; Records{% endblock %}
+{% block page_title %}Returns &amp; Records{% endblock %}
+{% block page_sub %}Finished returns, newest first.{% endblock %}
+{% block content %}
+<form class="toolbar" method="get">
+  <input type="search" name="q" placeholder="Search item, borrower, or ID..." value="{{ q }}" aria-label="Search item, borrower, or ID">
+  <button class="btn secondary" type="submit">Search</button>
+</form>
+<div class="tablewrap">
+  <table>
+    <thead><tr><th>Reference</th><th>Resource</th><th>Borrower</th><th>Picked Up</th><th>Due Date</th><th>Returned</th><th>Return ID</th></tr></thead>
+    <tbody>{% for b in borrowings %}<tr>
+      <td><strong>{{ b.borrowing_id }}</strong></td>
+      <td>{{ b.item.name }}<small>×{{ b.quantity }}</small></td>
+      <td>{{ b.user.full_name }}<small>{{ b.user.email }}</small></td>
+      <td>{{ b.picked_up_at|date:"M d, Y · g:i A" }}</td>
+      <td>{{ b.due_at|date:"M d, Y · g:i A" }}</td>
+      <td>{{ b.returned_at|date:"M d, Y · g:i A" }}</td>
+      <td>{{ b.return_id }}</td>
+    </tr>{% empty %}<tr><td colspan="7" class="empty">No returns found.</td></tr>{% endfor %}</tbody>
+  </table>
+</div>
+{% include "admin/partials/pager.html" %}
+{% endblock %}

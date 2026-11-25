@@ -6,7 +6,7 @@ from django.utils import timezone
 
 from core.logic import alerts
 from core.logic.borrowing import approve_request, confirm_pickup
-from core.models import Borrowing, BorrowingStatus, BorrowRequest, Category, Item, User
+from core.models import AuditLog, Borrowing, BorrowingStatus, BorrowRequest, Category, Item, User
 
 STAFF_PAGES = ["/admin-dashboard/", "/admin-dashboard/analytics/", "/admin-dashboard/items/",
                "/admin-dashboard/requests/", "/admin-dashboard/borrowings/", "/admin-dashboard/returns/",
@@ -149,3 +149,36 @@ class RequestActionTests(StaffCase):
         held = make_request(self.juan, self.item, status="approved", by=self.boss)
         self.assertContains(self.client.get("/admin-dashboard/requests/"),
                             f"return confirm('Cancel the reservation {held.request_id} for Juan Cruz? The units go back into stock.')")
+
+
+class BorrowingPagesTests(StaffCase):
+    def test_each_borrowing_page_has_one_job(self):
+        out = make_borrowing(self.juan, self.item, due_in=timedelta(days=1))
+        back = make_borrowing(self.juan, self.item, due_in=-timedelta(days=1), returned=True)
+        active = self.client.get("/admin-dashboard/borrowings/").content.decode()
+        records = self.client.get("/admin-dashboard/returns/").content.decode()
+        self.assertIn(out.borrowing_id, active)
+        self.assertNotIn(back.borrowing_id, active)
+        self.assertIn(back.borrowing_id, records)
+        self.assertNotIn(out.borrowing_id, records)
+
+    def test_search_on_active_borrowings_never_shows_returned_records(self):
+        back = make_borrowing(self.juan, self.item, due_in=-timedelta(days=1), returned=True)
+        for q in ("Juan", "Projector", back.borrowing_id):
+            with self.subTest(q=q):
+                self.assertEqual(list(self.client.get(f"/admin-dashboard/borrowings/?q={q}").context["borrowings"]), [])
+
+    def test_return_does_not_change_the_item_condition(self):
+        Item.objects.filter(pk=self.item.pk).update(condition="fair")
+        for choice, to_repair in (("poor", 1), ("good", 0)):
+            b = make_request(self.juan, self.item, status="picked_up", by=self.boss).borrowing
+            before = Item.objects.get(pk=self.item.pk).repair_qty
+            self.client.post(f"/admin-dashboard/borrowings/{b.pk}/return/", {"condition": choice})
+            item = Item.objects.get(pk=self.item.pk)
+            self.assertEqual((item.condition, item.repair_qty - before), ("fair", to_repair))
+            self.assertEqual(AuditLog.objects.filter(action="return_confirmed").first().details["condition"], choice)
+
+    def test_confirm_return_asks_first(self):
+        make_borrowing(self.juan, self.item, due_in=timedelta(days=1))
+        self.assertContains(self.client.get("/admin-dashboard/borrowings/"),
+                            "return confirm('Confirm the return of 1 × Projector from Juan Cruz?')")

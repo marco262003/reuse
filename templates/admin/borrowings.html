@@ -1,12 +1,12 @@
 {% extends "admin/base_admin.html" %}
-{% block title %}{% if request.resolver_match.url_name == 'staff_returns' %}Returns &amp; Records{% else %}Active Borrowings{% endif %}{% endblock %}
-{% block crumb %}{% if request.resolver_match.url_name == 'staff_returns' %}Returns &amp; Records{% else %}Active Borrowings{% endif %}{% endblock %}
-{% block page_title %}{% if request.resolver_match.url_name == 'staff_returns' %}Returns &amp; Records{% else %}Active Borrowings{% endif %}{% endblock %}
-{% block page_sub %}{% if request.resolver_match.url_name == 'staff_returns' %}Monitor return schedules, confirm returns and review completed records.{% else %}Track borrowed resources, due dates and overdue transactions.{% endif %}{% endblock %}
+{% block title %}Active Borrowings{% endblock %}
+{% block crumb %}Active Borrowings{% endblock %}
+{% block page_title %}Active Borrowings{% endblock %}
+{% block page_sub %}Items currently out, with due dates and overdue returns.{% endblock %}
 {% block content %}
 <form class="toolbar" method="get">
   <input type="search" name="q" placeholder="Search item, borrower, or ID..." value="{{ q }}" aria-label="Search item, borrower, or ID">
-  <select name="status" aria-label="Filter by status"><option value="all">All</option><option value="active" {% if status == 'active' %}selected{% endif %}>Active</option><option value="due_soon" {% if status == 'due_soon' %}selected{% endif %}>Due Soon</option><option value="overdue" {% if status == 'overdue' %}selected{% endif %}>Overdue</option><option value="returned" {% if status == 'returned' %}selected{% endif %}>Returned</option></select>
+  <select name="status" aria-label="Filter by status"><option value="all">All active</option><option value="due_soon" {% if status == 'due_soon' %}selected{% endif %}>Due Soon</option><option value="overdue" {% if status == 'overdue' %}selected{% endif %}>Overdue</option></select>
   <button class="btn secondary" type="submit">Filter</button>
 </form>
 <div class="tablewrap">
@@ -17,9 +17,9 @@
       <td>{{ b.item.name }}<small>×{{ b.quantity }}</small></td>
       <td>{{ b.user.full_name }}<small>{{ b.user.email }}</small></td>
       <td>{{ b.picked_up_at|date:"M d, Y · g:i A" }}</td>
-      <td {% if b.status == 'active' and b.is_overdue %}class="text-alert"{% endif %}>{{ b.due_at|date:"M d, Y · g:i A" }}</td>
-      <td><span class="status {% if b.status == 'returned' %}{% elif b.is_overdue %}overdue{% elif b.pk in due_soon_ids %}due_soon{% endif %}">{% if b.status == 'returned' %}Returned{% elif b.is_overdue %}Overdue{% elif b.pk in due_soon_ids %}Due Soon{% else %}Active{% endif %}</span></td>
-      <td>{% if b.status == 'active' and b.user_id == request.user.pk %}<span class="muted">Your own borrowing · another admin must confirm the return</span>{% elif b.status == 'active' %}<form method="post" action="{% url 'staff_return_action' b.pk %}?{{ request.GET.urlencode }}" class="rowactions">{% csrf_token %}{% if request.resolver_match.url_name == 'staff_returns' %}<input type="hidden" name="return_to" value="returns">{% endif %}<select name="condition" aria-label="Returned condition"><option value="good">Good</option><option value="fair">Fair</option><option value="poor">Needs repair</option></select><button class="btn btn-sm" type="submit">Confirm</button></form>{% else %}<span class="muted">Completed · {{ b.return_id }}</span>{% endif %}</td>
+      <td {% if b.is_overdue %}class="text-alert"{% endif %}>{{ b.due_at|date:"M d, Y · g:i A" }}</td>
+      <td><span class="status {% if b.is_overdue %}overdue{% elif b.pk in due_soon_ids %}due_soon{% endif %}">{% if b.is_overdue %}Overdue{% elif b.pk in due_soon_ids %}Due Soon{% else %}Active{% endif %}</span></td>
+      <td>{% if b.user_id == request.user.pk %}<span class="muted">Your own borrowing · another admin must confirm the return</span>{% else %}<form method="post" action="{% url 'staff_return_action' b.pk %}?{{ request.GET.urlencode }}" class="rowactions">{% csrf_token %}<select name="condition" aria-label="Returned condition"><option value="good">Good</option><option value="poor">Needs repair</option></select><button class="btn btn-sm" type="submit" onclick="return confirm('Confirm the return of {{ b.quantity }} × {{ b.item.name|escapejs }} from {{ b.user.full_name|escapejs }}?')">Confirm</button></form>{% endif %}</td>
     </tr>{% empty %}<tr><td colspan="7" class="empty">No borrowings found.</td></tr>{% endfor %}</tbody>
   </table>
 </div>
