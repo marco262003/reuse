@@ -20,7 +20,7 @@ from ..models import (
 )
 from ..logic.borrowing import (
     ServiceError, approve_request, archive_item, audit, cancel_reservation_as_admin,
-    confirm_pickup, confirm_return, reject_request,
+    confirm_pickup, confirm_return, item_stock_changed, reject_request,
 )
 
 log = logging.getLogger(__name__)
@@ -106,7 +106,7 @@ def _items_page(request, form=None, form_open=False):
     q = request.GET.get("q", "").strip()
     status = request.GET.get("status", "all")
     open_now = Q(requests__status__in=[RequestStatus.PENDING, RequestStatus.APPROVED])
-    qs = Item.objects.annotate(open_requests=Count("requests", filter=open_now)).order_by("name")
+    qs = Item.objects.annotate(open_requests=Count("requests", filter=open_now)).order_by("name", "id")
     if q:
         qs = qs.filter(name__icontains=q)
     if status == "active": qs = qs.filter(is_active=True)
@@ -124,7 +124,8 @@ def _items_page(request, form=None, form_open=False):
 
 @staff_member_required(login_url="login")
 def item_save(request):
-    if request.method != "POST": return redirect("staff_items")
+    # A failed save re-renders at this URL, so that page's relative links and filter form arrive here as GETs.
+    if request.method != "POST": return _back(request, "staff_items")
     item_id = request.POST.get("item_id")
     try:
         # The row stays locked until the save, so an approval, pickup or return saved at the
@@ -202,6 +203,7 @@ def item_toggle(request, item_id):
         else:
             item.is_active = True
             item.save(update_fields=["is_active"])
+            item_stock_changed(item, 0)  # to borrowers it was unavailable while archived
             audit(request.user, "item_activated", item)
             messages.success(request, f"{item.name} activated.")
     return _back(request, "staff_items")
@@ -308,7 +310,7 @@ def _may_manage(request, user):
 @staff_member_required(login_url="login")
 def users(request):
     q, user_type = request.GET.get("q", "").strip(), request.GET.get("type", "all")
-    qs = User.objects.filter(is_superuser=False).order_by("last_name", "first_name")
+    qs = User.objects.filter(is_superuser=False).order_by("last_name", "first_name", "id")
     if q: qs = qs.filter(_name_matches(q) | Q(email__icontains=q))
     if user_type in UserType.values: qs = qs.filter(user_type=user_type)
     page = _page(request, qs)
@@ -342,7 +344,7 @@ def user_detail(request, user_id):
             return redirect("staff_user_detail", user.pk)
         cleaned, errors = accounts.read_user_form(request.POST, user)
         if not errors:
-            email_changed = cleaned["email"] != user.email
+            email_changed = cleaned["email"] != user.email.lower()
             if not accounts.update_account(user, cleaned, request.user):
                 messages.warning(request, f"{user.full_name} saved, but an email failed. "
                                           "Ask them to try signing in and choose Resend verification link.")

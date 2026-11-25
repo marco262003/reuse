@@ -327,3 +327,32 @@ class EmailChangeTests(StaffCase):
         self.assertContains(res, 'value="taken@g.batstate-u.edu.ph"')
         juan = User.objects.get(pk=self.juan.pk)
         self.assertEqual((juan.email, juan.is_email_verified, len(mail.outbox)), ("juan@g.batstate-u.edu.ph", True, 0))
+
+
+class ReviewFixTests(StaffCase):
+    def test_links_on_a_failed_save_page_keep_the_filter(self):
+        # A failed save re-renders at /items/save/, so its relative links and the filter form arrive here as GETs.
+        res = self.client.get(f"/admin-dashboard/items/save/?edit={self.item.pk}&q=Proj")
+        self.assertRedirects(res, f"/admin-dashboard/items/?edit={self.item.pk}&q=Proj", fetch_redirect_response=False)
+
+    def test_an_email_that_differs_only_in_capitals_is_not_a_change(self):
+        User.objects.filter(pk=self.juan.pk).update(email="Juan@g.batstate-u.edu.ph")
+        self.client.post(f"/admin-dashboard/users/{self.juan.pk}/", {
+            "first_name": "Juan", "last_name": "Cruz", "email": "juan@g.batstate-u.edu.ph", "mobile": "+639179999999", "user_type": "student"})
+        juan = User.objects.get(pk=self.juan.pk)
+        self.assertEqual((juan.mobile, juan.is_email_verified, len(mail.outbox)), ("+639179999999", True, 0))
+
+    def test_reactivating_tells_subscribers_the_item_is_back(self):
+        Item.objects.filter(pk=self.item.pk).update(total_qty=1)
+        make_request(self.juan, self.item, status="approved", by=self.boss)
+        ItemSubscription.objects.create(user=self.boss, item=self.item)
+        self.client.post(f"/admin-dashboard/items/{self.item.pk}/toggle/")  # archive: releases the unit quietly
+        self.client.post(f"/admin-dashboard/items/{self.item.pk}/toggle/")  # activate: now it is available
+        self.assertEqual(Notification.objects.filter(user=self.boss, type=NotificationType.ITEM_AVAILABLE).count(), 1)
+
+    def test_archiving_twice_changes_nothing_the_second_time(self):
+        from core.logic.borrowing import archive_item
+        make_request(self.juan, self.item)
+        self.assertEqual(archive_item(self.item.pk, self.boss), (1, 0))
+        self.assertEqual(archive_item(self.item.pk, self.boss), (0, 0))
+        self.assertEqual(AuditLog.objects.filter(action="item_archived").count(), 1)

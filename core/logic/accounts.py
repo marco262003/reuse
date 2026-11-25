@@ -41,7 +41,7 @@ def read_verify_token(token):
     except signing.BadSignature:  # includes SignatureExpired
         return None
     user = User.objects.filter(pk=data.get("uid")).first()
-    if user and "email" in data and data["email"] != user.email:
+    if user and "email" in data and data["email"].lower() != user.email.lower():
         return None  # the email changed after this link was sent; links from before tokens carried it still work
     return user
 
@@ -225,7 +225,7 @@ def update_account(user, values, by):
     old_email = user.email
     for field, value in values.items():
         setattr(user, field, value)
-    changed = user.email != old_email
+    changed = user.email.lower() != old_email.lower()  # Django admin may have stored capitals; the form lowercases
     if changed:
         user.is_email_verified = False
     user.save(update_fields=list(values) + (["is_email_verified"] if changed else []))

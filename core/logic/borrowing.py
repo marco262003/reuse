@@ -307,21 +307,27 @@ def archive_item(item_pk, actor):
     and each borrower is told. Units already out on loan are untouched. Returns (declined, canceled).
     """
     with transaction.atomic():
+        # Requests before the item: the order approve, pickup and cancel lock in, so they can't deadlock with this.
+        # shortcut: a request sent in the same instant can slip past and stay pending until it expires; it can't be approved.
+        open_requests = list(BorrowRequest.objects.select_for_update().filter(
+            item_id=item_pk, status__in=[RequestStatus.PENDING, RequestStatus.APPROVED]))
         item = Item.objects.select_for_update().get(pk=item_pk)
+        if not item.is_active:
+            return 0, 0  # already archived, e.g. a double click
         item.is_active = False
         item.save(update_fields=["is_active"])  # first, so releasing reservations never announces the item as available
-        open_requests = BorrowRequest.objects.select_for_update().filter(item=item)
         declined = canceled = 0
-        for req in open_requests.filter(status=RequestStatus.PENDING):
-            req.status, req.rejection_reason = RequestStatus.REJECTED, NO_LONGER_OFFERED
-            req.save()
-            audit(actor, "request_declined_item_archived", req)
-            create_notification(
-                req.user, NotificationType.REQUEST_REJECTED,
-                f"Your request for {item.name} has been declined. Reason: {NO_LONGER_OFFERED}.", request=req,
-            )
-            declined += 1
-        for req in open_requests.filter(status=RequestStatus.APPROVED):
+        for req in open_requests:
+            if req.status == RequestStatus.PENDING:
+                req.status, req.rejection_reason = RequestStatus.REJECTED, NO_LONGER_OFFERED
+                req.save()
+                audit(actor, "request_declined_item_archived", req)
+                create_notification(
+                    req.user, NotificationType.REQUEST_REJECTED,
+                    f"Your request for {item.name} has been declined. Reason: {NO_LONGER_OFFERED}.", request=req,
+                )
+                declined += 1
+                continue
             _release_reservation(
                 req, actor, action="reservation_canceled_item_archived",
                 message=f"Your reservation for {item.name} has been canceled because the item is no longer offered.",
@@ -355,7 +361,7 @@ def confirm_pickup(request_pk, actor):
 
 
 def confirm_return(borrowing_pk, actor, condition=None, repair_qty=0):
-    """Close the borrowing, restore stock, update condition, and tell the user."""
+    """Close the borrowing, restore stock (sending units to repair when asked), and tell the user."""
     if condition and condition not in Condition.values:
         raise ServiceError("Select a valid condition for the returned item.")
     with transaction.atomic():
