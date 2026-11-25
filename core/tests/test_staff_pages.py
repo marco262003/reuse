@@ -254,3 +254,25 @@ class ItemFormTests(StaffCase):
     def test_successful_edit_returns_to_the_filtered_list(self):
         res = self.client.post(f"/admin-dashboard/items/save/?edit={self.item.pk}&q=Proj&status=active", self.form(name="Projector HD"))
         self.assertRedirects(res, "/admin-dashboard/items/?q=Proj&status=active", fetch_redirect_response=False)
+
+
+class UserPageTests(StaffCase):
+    def test_user_search_matches_email(self):
+        self.assertEqual(len(self.client.get("/admin-dashboard/users/?q=juan@g.batstate").context["users"]), 1)
+
+    def test_failed_user_save_keeps_what_was_typed(self):
+        res = self.client.post(f"/admin-dashboard/users/{self.juan.pk}/", {
+            "first_name": "J4n", "last_name": "Cruz", "email": self.juan.email, "mobile": self.juan.mobile, "user_type": "student"})
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, 'value="J4n"')
+        self.assertEqual(User.objects.get(pk=self.juan.pk).first_name, "Juan")
+
+    def test_user_page_can_deactivate_and_comes_back_to_it(self):
+        page = self.client.get(f"/admin-dashboard/users/{self.juan.pk}/")
+        self.assertContains(page, "return confirm('Deactivate Juan Cruz? Their pending requests will be canceled and reservations released.')")
+        res = self.client.post(f"/admin-dashboard/users/{self.juan.pk}/toggle/", {"return_to": "detail"})
+        self.assertRedirects(res, f"/admin-dashboard/users/{self.juan.pk}/", fetch_redirect_response=False)
+        self.assertFalse(User.objects.get(pk=self.juan.pk).is_active)
+
+    def test_deactivate_on_the_list_asks_first(self):
+        self.assertContains(self.client.get("/admin-dashboard/users/"), "return confirm('Deactivate Juan Cruz?")

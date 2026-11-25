@@ -309,7 +309,7 @@ def _may_manage(request, user):
 def users(request):
     q, user_type = request.GET.get("q", "").strip(), request.GET.get("type", "all")
     qs = User.objects.filter(is_superuser=False).order_by("last_name", "first_name")
-    if q: qs = qs.filter(_name_matches(q))
+    if q: qs = qs.filter(_name_matches(q) | Q(email__icontains=q))
     if user_type in UserType.values: qs = qs.filter(user_type=user_type)
     page = _page(request, qs)
     return render(request, "admin/users.html", _ctx(request, "User Management", users=page, page_obj=page, q=q, user_type=user_type, user_types=UserType.choices))
@@ -330,20 +330,25 @@ def user_new(request):
     return render(request, "admin/user_new.html", _ctx(request, "Add User", user_types=UserType.choices, form=request.POST))
 
 
+USER_FIELDS = ("first_name", "middle_name", "last_name", "suffix", "email", "mobile", "user_type")
+
+
 @staff_member_required(login_url="login")
 def user_detail(request, user_id):
     user = get_object_or_404(User, pk=user_id, is_superuser=False)
+    values = {f: getattr(user, f) for f in USER_FIELDS}
     if request.method == "POST":
         if not _may_manage(request, user):
             return redirect("staff_user_detail", user.pk)
-        values, errors = accounts.read_user_form(request.POST, user)
-        for error in errors: messages.error(request, error)
+        cleaned, errors = accounts.read_user_form(request.POST, user)
         if not errors:
-            accounts.update_account(user, values, request.user)
+            accounts.update_account(user, cleaned, request.user)
             messages.success(request, f"{user.full_name} saved.")
-        return redirect("staff_user_detail", user.pk)
+            return redirect("staff_user_detail", user.pk)
+        for error in errors: messages.error(request, error)
+        values = request.POST  # show what was typed, not the stored values
     return render(request, "admin/user_detail.html", _ctx(
-        request, user.full_name, subject=user, user_types=UserType.choices,
+        request, user.full_name, subject=user, values=values, user_types=UserType.choices,
         records=user.verification_records.all()[:20], face_ready=face_login.has_usable_template(user),
         scans_left=face_login.attempts_left(user), max_scans=settings.FACE_MAX_FAILED_SCANS,
     ))
@@ -394,6 +399,8 @@ def user_toggle(request, user_id):
             user.save(update_fields=["is_active"])
             audit(request.user, "account_activated", user)
             messages.success(request, f"{user.full_name} activated.")
+    if request.POST.get("return_to") == "detail":
+        return redirect("staff_user_detail", user_id)
     return _back(request, "staff_users")
 
 

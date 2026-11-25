@@ -8,7 +8,7 @@
 <section class="panel">
   <div class="panelhead"><h2>Account</h2><small>Name, contact and user type</small></div>
   <form method="post">{% csrf_token %}
-    {% include "admin/partials/user_fields.html" with first_name=subject.first_name middle_name=subject.middle_name last_name=subject.last_name suffix=subject.suffix email=subject.email mobile=subject.mobile user_type=subject.user_type %}
+    {% include "admin/partials/user_fields.html" with first_name=values.first_name middle_name=values.middle_name last_name=values.last_name suffix=values.suffix email=values.email mobile=values.mobile user_type=values.user_type %}
     <div class="formactions"><button class="btn" type="submit">Save Account</button></div>
   </form>
 </section>
@@ -49,6 +49,11 @@
       </tr>{% empty %}<tr><td colspan="5" class="empty">Nothing yet.</td></tr>{% endfor %}</tbody>
     </table>
   </div>
+</section>
+
+<section class="panel">
+  <div class="panelhead"><h2>Account status <span class="status {% if not subject.is_active %}declined{% endif %}">{% if subject.is_active %}Active{% else %}Deactivated{% endif %}</span></h2></div>
+  <form method="post" action="{% url 'staff_user_toggle' subject.pk %}">{% csrf_token %}<input type="hidden" name="return_to" value="detail"><button class="btn secondary" type="submit" {% if subject.pk == admin_user.pk %}disabled{% endif %}{% if subject.is_active %} onclick="return confirm('Deactivate {{ subject.full_name|escapejs }}? Their pending requests will be canceled and reservations released.')"{% endif %}>{% if subject.is_active %}Deactivate{% else %}Activate{% endif %}</button></form>
 </section>
 
 <section class="panel">

@@ -5,7 +5,7 @@
 {% block page_actions %}<a class="btn" href="{% url 'staff_user_new' %}">+ Add User</a>{% endblock %}
 {% block content %}
 <form class="toolbar" method="get">
-  <input type="search" name="q" placeholder="Search user name..." value="{{ q }}" aria-label="Search user name">
+  <input type="search" name="q" placeholder="Search name or email..." value="{{ q }}" aria-label="Search name or email">
   <select name="type" aria-label="Filter by user type"><option value="all">All user types</option>{% for val,label in user_types %}<option value="{{ val }}" {% if user_type == val %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
   <button class="btn secondary" type="submit">Filter</button>
 </form>
@@ -20,7 +20,7 @@
       <td>{{ u.is_email_verified|yesno:"Yes,No" }}</td>
       <td><span class="status {% if not u.face_template %}pending{% endif %}">{% if u.face_template %}Set up{% else %}Not yet{% endif %}</span></td>
       <td><span class="status {% if not u.is_active %}declined{% endif %}">{% if u.is_active %}Active{% else %}Deactivated{% endif %}</span></td>
-      <td><div class="rowactions"><a class="btn secondary btn-sm" href="{% url 'staff_user_detail' u.pk %}">Manage</a><form method="post" action="{% url 'staff_user_toggle' u.pk %}?{{ request.GET.urlencode }}">{% csrf_token %}<button class="btn secondary btn-sm" type="submit" {% if u.pk == admin_user.pk %}disabled{% endif %}>{% if u.is_active %}Deactivate{% else %}Activate{% endif %}</button></form></div></td>
+      <td><div class="rowactions"><a class="btn secondary btn-sm" href="{% url 'staff_user_detail' u.pk %}">Manage</a><form method="post" action="{% url 'staff_user_toggle' u.pk %}?{{ request.GET.urlencode }}">{% csrf_token %}<button class="btn secondary btn-sm" type="submit" {% if u.pk == admin_user.pk %}disabled{% endif %}{% if u.is_active %} onclick="return confirm('Deactivate {{ u.full_name|escapejs }}? Their pending requests will be canceled and reservations released.')"{% endif %}>{% if u.is_active %}Deactivate{% else %}Activate{% endif %}</button></form></div></td>
     </tr>{% empty %}<tr><td colspan="8" class="empty">No users match your search.</td></tr>{% endfor %}</tbody>
   </table>
 </div>
