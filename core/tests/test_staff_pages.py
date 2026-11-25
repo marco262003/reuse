@@ -1,10 +1,14 @@
 """Staff dashboard behavior: numbers, lists, forms and the rules behind staff actions."""
+import re
 from datetime import timedelta
+from unittest.mock import patch
 
+from django.core import mail, signing
 from django.test import TestCase
 from django.utils import timezone
 
 from core.logic import alerts
+from core.logic.accounts import VERIFY_SALT, make_verify_token, read_verify_token
 from core.logic.borrowing import approve_request, confirm_pickup, confirm_return
 from core.models import (
     AuditLog, Borrowing, BorrowingStatus, BorrowRequest, Category, Item, ItemSubscription, Notification, NotificationType, User,
@@ -276,3 +280,50 @@ class UserPageTests(StaffCase):
 
     def test_deactivate_on_the_list_asks_first(self):
         self.assertContains(self.client.get("/admin-dashboard/users/"), "return confirm('Deactivate Juan Cruz?")
+
+
+class EmailChangeTests(StaffCase):
+    def save(self, email):
+        return self.client.post(f"/admin-dashboard/users/{self.juan.pk}/", {
+            "first_name": "Juan", "last_name": "Cruz", "email": email, "mobile": self.juan.mobile, "user_type": "student"}, follow=True)
+
+    def test_changing_a_users_email_needs_confirming_and_tells_the_old_address(self):
+        res = self.save("juan.cruz@g.batstate-u.edu.ph")
+        juan = User.objects.get(pk=self.juan.pk)
+        self.assertEqual((juan.email, juan.is_email_verified), ("juan.cruz@g.batstate-u.edu.ph", False))
+        self.assertTrue(any("A link was sent there" in m for m in messages_of(res)))
+        to_new, to_old = mail.outbox
+        self.assertEqual((to_new.to, to_new.subject), (["juan.cruz@g.batstate-u.edu.ph"], "Confirm your new REUSE email"))
+        self.assertEqual(to_old.to, ["juan@g.batstate-u.edu.ph"])
+        self.assertIn("juan.cruz@g.batstate-u.edu.ph", to_old.body)
+        link = re.search(r"/verify-email/[^/]+/", to_new.body).group(0)
+        self.client.get(link)
+        self.assertTrue(User.objects.get(pk=self.juan.pk).is_email_verified)
+
+    def test_an_older_link_cannot_verify_a_newer_email(self):
+        old_link = make_verify_token(self.juan)
+        self.save("juan.cruz@g.batstate-u.edu.ph")
+        self.assertIsNone(read_verify_token(old_link))
+
+    def test_links_issued_before_this_change_still_work(self):
+        legacy = signing.dumps({"uid": self.juan.pk}, salt=VERIFY_SALT)
+        self.assertEqual(read_verify_token(legacy), self.juan)
+
+    def test_saving_without_changing_the_email_sends_nothing(self):
+        self.save(self.juan.email)
+        self.assertEqual((len(mail.outbox), User.objects.get(pk=self.juan.pk).is_email_verified), (0, True))
+
+    def test_email_failure_still_saves_and_warns(self):
+        with patch("core.logic.accounts.send_mail", side_effect=OSError("down")):
+            res = self.save("juan.cruz@g.batstate-u.edu.ph")
+        self.assertEqual(User.objects.get(pk=self.juan.pk).email, "juan.cruz@g.batstate-u.edu.ph")
+        self.assertIn("Juan Cruz saved, but an email failed. Ask them to try signing in and choose Resend verification link.", messages_of(res))
+
+    def test_changing_email_to_one_already_registered_changes_nothing(self):
+        User.objects.create_user("taken@g.batstate-u.edu.ph", "Taken@12345", first_name="T", last_name="K", mobile="+639173333333")
+        res = self.client.post(f"/admin-dashboard/users/{self.juan.pk}/", {
+            "first_name": "Juan", "last_name": "Cruz", "email": "taken@g.batstate-u.edu.ph", "mobile": self.juan.mobile, "user_type": "student"})
+        self.assertIn("This email is already registered.", messages_of(res))
+        self.assertContains(res, 'value="taken@g.batstate-u.edu.ph"')
+        juan = User.objects.get(pk=self.juan.pk)
+        self.assertEqual((juan.email, juan.is_email_verified, len(mail.outbox)), ("juan@g.batstate-u.edu.ph", True, 0))

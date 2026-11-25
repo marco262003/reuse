@@ -30,7 +30,8 @@ RESET_SESSION_SECONDS = 10 * 60
 # Email verification
 # ---------------------------------------------------------------------------
 def make_verify_token(user):
-    return signing.dumps({"uid": user.pk}, salt=VERIFY_SALT)
+    # The email rides along, so a link only confirms the address it was sent to.
+    return signing.dumps({"uid": user.pk, "email": user.email}, salt=VERIFY_SALT)
 
 
 def read_verify_token(token):
@@ -39,23 +40,23 @@ def read_verify_token(token):
         data = signing.loads(token, salt=VERIFY_SALT, max_age=settings.EMAIL_VERIFY_MAX_AGE_SECONDS)
     except signing.BadSignature:  # includes SignatureExpired
         return None
-    return User.objects.filter(pk=data.get("uid")).first()
+    user = User.objects.filter(pk=data.get("uid")).first()
+    if user and "email" in data and data["email"] != user.email:
+        return None  # the email changed after this link was sent; links from before tokens carried it still work
+    return user
 
 
-def send_verification_email(user):
+def send_verification_email(user, changed=False):
     link = f"{settings.SITE_URL}/verify-email/{make_verify_token(user)}/"
-    body = (
-        f"Hi {user.full_name},\n\n"
-        "Welcome to REUSE. Please verify your school email by opening this link:\n"
-        f"{link}\n\n"
-        "The link works for 3 days. If you didn't create this account, ignore this email."
-    )
-    send_mail(
-        "Verify your REUSE account",
-        body,
-        settings.DEFAULT_FROM_EMAIL,
-        [user.email],
-    )
+    if changed:
+        subject = "Confirm your new REUSE email"
+        intro = "An administrator changed the email on your REUSE account to this address. Please confirm it by opening this link:"
+        outro = "The link works for 3 days."
+    else:
+        subject = "Verify your REUSE account"
+        intro = "Welcome to REUSE. Please verify your school email by opening this link:"
+        outro = "The link works for 3 days. If you didn't create this account, ignore this email."
+    send_mail(subject, f"Hi {user.full_name},\n\n{intro}\n{link}\n\n{outro}", settings.DEFAULT_FROM_EMAIL, [user.email])
 
 
 def mark_email_verified(user):
@@ -219,10 +220,34 @@ def create_account(values, by):
 
 
 def update_account(user, values, by):
+    """Save staff edits. A changed email must be confirmed again and the old address is told.
+    Returns False if an email about the change could not be sent (the edit is saved either way)."""
+    old_email = user.email
     for field, value in values.items():
         setattr(user, field, value)
-    user.save(update_fields=list(values))
-    audit(by, "account_updated", user)
+    changed = user.email != old_email
+    if changed:
+        user.is_email_verified = False
+    user.save(update_fields=list(values) + (["is_email_verified"] if changed else []))
+    audit(by, "account_updated", user, {"old_email": old_email} if changed else None)
+    if not changed:
+        return True
+    sent = True
+    for send in (
+        lambda: send_verification_email(user, changed=True),
+        lambda: send_mail(
+            "Your REUSE email was changed",
+            f"Hi {user.full_name},\n\nAn administrator changed the email on your REUSE account to {user.email}. "
+            "You can't sign in until that address is confirmed.\n\nIf this is wrong, contact the REUSE office.",
+            settings.DEFAULT_FROM_EMAIL, [old_email],
+        ),
+    ):
+        try:
+            send()  # each separately: one failing must not stop the other
+        except Exception:  # noqa: BLE001
+            log.exception("Could not send an email about the email change of user %s", user.pk)
+            sent = False
+    return sent
 
 
 def delete_account(user, by):

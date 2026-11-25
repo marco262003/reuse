@@ -342,8 +342,15 @@ def user_detail(request, user_id):
             return redirect("staff_user_detail", user.pk)
         cleaned, errors = accounts.read_user_form(request.POST, user)
         if not errors:
-            accounts.update_account(user, cleaned, request.user)
-            messages.success(request, f"{user.full_name} saved.")
+            email_changed = cleaned["email"] != user.email
+            if not accounts.update_account(user, cleaned, request.user):
+                messages.warning(request, f"{user.full_name} saved, but an email failed. "
+                                          "Ask them to try signing in and choose Resend verification link.")
+            elif email_changed:
+                messages.success(request, f"{user.full_name} saved. They must confirm {user.email} before they can sign in. "
+                                          "A link was sent there, and their old address was told.")
+            else:
+                messages.success(request, f"{user.full_name} saved.")
             return redirect("staff_user_detail", user.pk)
         for error in errors: messages.error(request, error)
         values = request.POST  # show what was typed, not the stored values
