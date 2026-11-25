@@ -1,4 +1,4 @@
-{% extends "base_app.html" %}
+{% extends "user/base_app.html" %}
 {% load static %}
 {% block title %}{% if request.GET.tab == 'history' %}Borrowing History{% else %}My Borrowings{% endif %}{% endblock %}
 {% block page %}borrowed{% endblock %}

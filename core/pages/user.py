@@ -32,9 +32,9 @@ def _registration_context():
     }
 
 
-login_page = _guest_page("login.html", _registration_context)
-create_account_page = _guest_page("create_account.html", _registration_context)
-reset_password_page = _guest_page("reset_password.html")
+login_page = _guest_page("auth/login.html", _registration_context)
+create_account_page = _guest_page("auth/create_account.html", _registration_context)
+reset_password_page = _guest_page("auth/reset_password.html")
 
 
 @ensure_csrf_cookie
@@ -42,7 +42,7 @@ def change_password_page(request):
     # Only reachable after a reset code was verified on the server.
     if not reset_session_valid(request):
         return redirect("reset_password")
-    return render(request, "change_password.html")
+    return render(request, "auth/change_password.html")
 
 
 def verify_email(request, token):
@@ -74,9 +74,9 @@ def _app_page(template):
     return view
 
 
-dashboard_page = _app_page("dashboard.html")
-browse_page = _app_page("browse.html")
-requests_page = _app_page("my_requests.html")
-borrowed_page = _app_page("borrowed.html")
-profile_page = _app_page("profile.html")
-notifications_page = _app_page("notifications.html")
+dashboard_page = _app_page("user/dashboard.html")
+browse_page = _app_page("user/browse.html")
+requests_page = _app_page("user/my_requests.html")
+borrowed_page = _app_page("user/borrowed.html")
+profile_page = _app_page("user/profile.html")
+notifications_page = _app_page("user/notifications.html")
