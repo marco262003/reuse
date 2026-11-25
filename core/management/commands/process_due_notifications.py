@@ -56,12 +56,15 @@ class Command(BaseCommand):
             created += 1 if note else 0
 
         retried = 0
+        unsent = Q(status=DeliveryStatus.FAILED) | Q(status=DeliveryStatus.PENDING, notification__created_at__lt=now - STUCK_AFTER)
+        # A day-old "approved" or "returned" message is out of date: skip it instead of sending it late,
+        # except an overdue reminder while the item is still out: it is created only once per borrowing.
+        stale = Delivery.objects.filter(unsent, notification__created_at__lt=now - timedelta(days=1)).exclude(
+            notification__type=NotificationType.OVERDUE, notification__borrowing__status=BorrowingStatus.ACTIVE)
+        stale.update(status=DeliveryStatus.SKIPPED, error="Too old to send.")
         # Pending this long means the background send was lost (server restart). One that is
         # being sent right now is skipped by deliver_one, so nothing goes out twice.
-        retry = Delivery.objects.filter(
-            Q(status=DeliveryStatus.FAILED) | Q(status=DeliveryStatus.PENDING, notification__created_at__lt=now - STUCK_AFTER),
-            attempts__lt=3,
-        ).select_related("notification__user")
+        retry = Delivery.objects.filter(unsent, attempts__lt=3).select_related("notification__user")
         for delivery in retry:
             if deliver_one(delivery.notification, delivery.channel):
                 retried += 1

@@ -144,9 +144,8 @@ Tested against a real Amazon S3 bucket in `ap-southeast-1`: the browser-style up
 REUSE uses the first email method configured in `.env`:
 
 1. **EmailJS** (`EMAILJS_SERVICE_ID` set): sends over HTTPS with the email account connected in EmailJS, such as a Gmail account. `core/emailjs_backend.py`.
-2. **Mailjet** (`MAILJET_API_KEY` set): sends over HTTPS through Mailjet.
-3. **SMTP** (`EMAIL_HOST` set).
-4. None of these: emails print in the terminal running `runserver`.
+2. **SMTP** (`EMAIL_HOST` set).
+3. None of these: emails print in the terminal running `runserver`.
 
 Every email (verification links, sign-in codes, reset codes, notifications, the "set your password" email from an administrator) goes through the same method.
 
@@ -176,7 +175,7 @@ Notes:
 - EmailJS accepts one request per second; the backend spaces its calls. The free plan has a monthly quota (see **Account → Usage**), and every test email counts.
 - EmailJS sits behind Cloudflare, which answers Python's default User-Agent with `error code: 1010`; the backend sends its own.
 - If the connected Google account's password changes or its access is removed, sending stops until the service is reconnected.
-- Why not the others: Gmail's SMTP server refused logins from the development network, and Mailjet suspends accounts that send as a domain they can't authenticate (such as the school's `g.batstate-u.edu.ph`). Mailjet works with a domain you own and have authenticated with SPF and DKIM.
+- Why not the others: Gmail's SMTP server refused logins from the development network. Mailjet was tried first and removed: it suspends accounts that send as a domain they can't authenticate (such as the school's `g.batstate-u.edu.ph`).
 
 Tested with a real EmailJS service: an email sent through Django's `send_mail` was accepted by EmailJS. Restart `runserver` after changing these values.
 
@@ -201,7 +200,7 @@ To fit another school's card, add an entry to `ID_TEMPLATES` with its name forma
 
 ### Accounts that have no face on file
 
-Accounts created before this feature, accounts an administrator adds, and the `seed_demo` account are asked for a school ID the first time they log in, then do the face scan. Administrator accounts created from the command line do the same: they add a school ID at their first login, then do the face scan (`FACE_LOGIN_EXEMPT_SUPERUSERS` is off). If the face scan fails, the sign-in code goes to the administrator's email, so give the administrator a mailbox that works. An administrator can reset someone's face login from **User Management → Manage**, which makes them add their ID again.
+Accounts created before this feature, accounts an administrator adds, and the `seed_demo` account are asked for a school ID the first time they log in, then do the face scan. Superusers, such as the administrator created from the command line, sign in with their password alone: no face scan, school ID or email code. Give them a strong password, since the login page is public behind ngrok. Staff accounts that are not superusers do the face scan like everyone else. An administrator can reset someone's face login from **User Management → Manage**, which makes them add their ID again.
 
 ### Tests
 
@@ -225,7 +224,7 @@ The tests replace storage, OCR and the face engine with stand-ins, so they run w
 - **Database:** use PostgreSQL (`DB_ENGINE=postgres`, plus `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`).
   The code locks inventory rows while reserving, but SQLite ignores row locks.
 - **Environment variables:** `DJANGO_SECRET_KEY`, `DJANGO_DEBUG=0`, `DJANGO_ALLOWED_HOSTS`, `SITE_URL` (used in verification links),
-  the `EMAILJS_*` values (or `MAILJET_*`, or `EMAIL_HOST` / `EMAIL_HOST_USER` / `EMAIL_HOST_PASSWORD`) for real email (see [Sending email](#sending-email)), `TEXTBEE_API_KEY` for SMS.
+  the `EMAILJS_*` values (or `EMAIL_HOST` / `EMAIL_HOST_USER` / `EMAIL_HOST_PASSWORD`) for real email (see [Sending email](#sending-email)), `TEXTBEE_API_KEY` for SMS.
   Without `TEXTBEE_API_KEY`, SMS deliveries are recorded as *skipped* – never as sent.
 - **HTTPS:** with `DJANGO_DEBUG=0` the session and CSRF cookies become HTTPS-only.
 - **Cache:** login throttling and the ID-reading limits use Django's cache. With several server processes, switch `CACHES` to Redis/Memcached.

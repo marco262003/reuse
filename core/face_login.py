@@ -89,9 +89,9 @@ def attempts_left(user):
 
 def next_step(request, user):
     """What someone with a correct password must do next: done, enroll_id, email_code or face_scan."""
+    if user.is_superuser:
+        return "done"  # superusers sign in with their password alone: no face scan, ID or email code
     if not has_usable_template(user):
-        if user.is_superuser and settings.FACE_LOGIN_EXEMPT_SUPERUSERS:
-            return "done"
         # A new face only after the emailed code: a password alone (or a lost FACE_TEMPLATE_KEY)
         # must never let someone put in their own face and then pass every scan.
         return "enroll_id" if request.session[SESSION_KEY].get("inbox_ok") else "email_code"

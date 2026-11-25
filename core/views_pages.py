@@ -66,7 +66,10 @@ def _app_page(template):
     @login_required
     @ensure_csrf_cookie
     def view(request):
-        return render(request, template, {"categories": Category.choices})
+        return render(request, template, {"categories": Category.choices, "borrow_rules": {
+            "opens": f"{settings.OFFICE_OPENS:%H:%M}", "closes": f"{settings.OFFICE_CLOSES:%H:%M}",
+            "min_hours": settings.MIN_BORROW_HOURS,
+        }})
 
     return view
 

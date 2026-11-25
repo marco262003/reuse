@@ -14,14 +14,12 @@
 </section>
 
 <section class="panel">
-  <div class="panelhead"><h2>From the school ID</h2><small>Read during registration</small></div>
+  <div class="panelhead"><h2>School details</h2><small>Given during registration</small></div>
   <dl class="facts">
     <div><dt>School ID number</dt><dd>{{ subject.student_id_number|default:"—" }}</dd></div>
     <div><dt>Course / program</dt><dd>{{ subject.program|default:"—" }}</dd></div>
     <div><dt>Year level</dt><dd>{{ subject.year_level|default:"—" }}</dd></div>
     <div><dt>College / department</dt><dd>{{ subject.college|default:"—" }}</dd></div>
-    <div><dt>Date of birth</dt><dd>{{ subject.date_of_birth|date:"M j, Y"|default:"—" }}</dd></div>
-    <div><dt>ID valid until</dt><dd>{{ subject.id_valid_until|default:"—" }}</dd></div>
   </dl>
 </section>
 

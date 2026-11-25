@@ -375,6 +375,9 @@ select.input, .field select, select.control { appearance: none; background-image
 .form-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; font-size: 10px; color: #766e75; }
 .form-field label { font-size: 10px; color: #766e75; }
 .qty-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.dt-row { display: flex; gap: 8px; }
+.dt-row > * { flex: 1; min-width: 0; }
+.control:disabled { color: var(--muted); background-color: #f1eff0; cursor: not-allowed; }
 .qty-row input { width: 72px; text-align: center; }
 .qty-btn { width: 34px; height: 34px; border: 1px solid var(--line); background: white; border-radius: 8px; color: var(--maroon); font-size: 16px; line-height: 1; }
 .qty-btn:hover { background: #f8f5f6; }

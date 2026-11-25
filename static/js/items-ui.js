@@ -99,23 +99,25 @@
     const editing = Boolean(existing);
     const max = Math.max(1, item.available_qty);
     const qty = Math.min(existing ? existing.quantity : 1, max);
-    const today = `${fmt.toDateInput(new Date())}T00:00`;
-    const moment = (iso) => `${fmt.toDateInput(iso)}T${fmt.toTimeInput(iso)}`;
+    const today = fmt.toDateInput(new Date());
     const v = existing
       ? {
-          borrow: moment(existing.borrow_at), ret: moment(existing.return_at),
+          borrowDay: fmt.toDateInput(existing.borrow_at), borrowTime: fmt.toTimeInput(existing.borrow_at),
+          returnDay: fmt.toDateInput(existing.return_at), returnTime: fmt.toTimeInput(existing.return_at),
           reason: existing.reason, other: existing.reason_other, details: existing.details,
         }
-      : { borrow: "", ret: "", reason: "", other: "", details: "" };
+      : { borrowDay: "", borrowTime: "", returnDay: "", returnTime: "", reason: "", other: "", details: "" };
 
     const modal = R.modal.open(
       `<form id="request-form" novalidate>
          <h2 class="modal-title caps">Request “${esc(item.name)}”</h2>
          <div class="form-grid">
            <div class="form-field" data-field="borrow_date"><label for="rf-borrow">Borrow Date and Time</label>
-             <input class="control" id="rf-borrow" name="borrow_at" type="datetime-local" min="${today}" value="${esc(v.borrow)}"><p class="field-error"></p></div>
+             <div class="dt-row"><input class="control" id="rf-borrow" name="borrow_day" type="date" min="${today}" value="${esc(v.borrowDay)}">
+               <select class="control" name="borrow_time" aria-label="Borrow time"></select></div><p class="field-error"></p></div>
            <div class="form-field" data-field="return_date"><label for="rf-return">Return Date and Time</label>
-             <input class="control" id="rf-return" name="return_at" type="datetime-local" min="${today}" value="${esc(v.ret)}"><p class="field-error"></p></div>
+             <div class="dt-row"><input class="control" id="rf-return" name="return_day" type="date" min="${today}" value="${esc(v.returnDay)}">
+               <select class="control" name="return_time" aria-label="Return time"></select></div><p class="field-error"></p></div>
          </div>
          <div class="form-field" data-field="quantity"><label for="rf-qty">Quantity</label>
            <div class="qty-row">
@@ -150,32 +152,47 @@
       form.querySelector("#rf-other-wrap").hidden = e.target.value !== "other";
     });
 
+    // Time lists: office hours in 30-minute slots. Passed times, and returns less than the
+    // minimum after the pickup, are disabled (grayed). A chosen time that becomes disabled is cleared.
+    const rules = JSON.parse(document.getElementById("borrow-rules").textContent);
+    const { borrow_day: bDay, borrow_time: bTime, return_day: rDay, return_time: rTime } = form.elements;
+    const fill = (select, kind, day, borrow, keep = select.value) => {
+      const slots = R.slots.list(rules, kind, day, new Date(), borrow);
+      select.disabled = !day;  // grayed until a date is chosen
+      select.innerHTML = `<option value="">Select time</option>` + slots.map((s) =>
+        `<option value="${s.time}"${s.disabled ? " disabled" : ""}>${R.slots.label(s.time)}</option>`).join("");
+      if (slots.some((s) => s.time === keep && !s.disabled)) select.value = keep;
+    };
+    const refresh = (keepBorrow = bTime.value, keepReturn = rTime.value) => {
+      fill(bTime, "borrow", bDay.value, null, keepBorrow);
+      rDay.min = bDay.value || today;
+      const borrow = bDay.value && bTime.value ? new Date(`${bDay.value}T${bTime.value}`) : null;
+      fill(rTime, "return", rDay.value, borrow, keepReturn);
+    };
+    [bDay, bTime, rDay].forEach((el) => el.addEventListener("change", () => refresh()));
+    refresh(v.borrowTime, v.returnTime);  // an old request keeps its times only if they are still valid slots
+
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       R.clearErrors(form);
       R.alert(alertBox, "");
       setQuantity(quantity.value);
-      const [borrowDate = "", borrowTime = ""] = form.elements.borrow_at.value.split("T");
-      const [returnDate = "", returnTime = ""] = form.elements.return_at.value.split("T");
       const body = {
         item_id: item.id,
         quantity: Number(quantity.value),
-        borrow_date: borrowDate, borrow_time: borrowTime,
-        return_date: returnDate, return_time: returnTime,
+        borrow_date: bDay.value, borrow_time: bTime.value,
+        return_date: rDay.value, return_time: rTime.value,
         reason: form.elements.reason.value, reason_other: form.elements.reason_other.value.trim(),
         details: form.elements.details.value.trim(),
       };
 
       // Quick checks for a faster answer. The server repeats every check.
       const errors = {};
-      ["borrow_date", "return_date"].forEach((k) => { if (!body[k]) errors[k] = "Please fill out this field."; });
+      ["borrow", "return"].forEach((k) => {
+        if (!body[`${k}_date`] || !body[`${k}_time`]) errors[`${k}_date`] = "Pick a date and a time.";
+      });
       if (!body.reason) errors.reason = "Select a reason for borrowing.";
       if (body.reason === "other" && body.reason_other.length < 3) errors.reason_other = "Tell us the specific reason.";
-      if (!errors.borrow_date && !errors.return_date) {
-        if (new Date(`${body.return_date}T${body.return_time}`) <= new Date(`${body.borrow_date}T${body.borrow_time}`)) {
-          errors.return_date = "The return date and time must be after the borrow date and time.";
-        }
-      }
       if (Object.keys(errors).length) { R.showErrors(form, errors); return; }
 
       const submit = form.querySelector("#rf-submit");

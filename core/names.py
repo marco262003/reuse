@@ -6,7 +6,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
-COMMA = "comma"        # SURNAME, FIRSTNAME MIDDLENAME
+COMMA = "comma"        # SURNAME, FIRSTNAME MIDDLENAME (only the middle name's initial is kept)
 NO_COMMA = "no_comma"  # FIRSTNAME [MIDDLENAME] SURNAME
 AUTO = "auto"          # use the comma when there is one
 
@@ -98,13 +98,31 @@ def _display(words):
     return " ".join(shown)
 
 
+def _first_and_initial(given):
+    """
+    Given names -> (first name words, [middle initial]). The middle name is the last word, with
+    any particles before it (DELA CRUZ gives "D"); the words before it are the first name, so
+    "ANA MARIE D." is first name "Ana Marie", initial "D".
+    """
+    if len(given) < 2:
+        return given, []
+    start = len(given) - 1
+    while start > 1 and given[start - 1].upper() in SURNAME_PARTICLES:
+        start -= 1
+    if is_placeholder(" ".join(given[start:])):  # "NA" or "NONE" printed for no middle name
+        return given[:start], []
+    return given[:start], [next(ch for ch in given[start] if ch.isalpha()).upper()]
+
+
 def _split_comma(text):
     left, right = text.split(",", 1)
     given = _words(right.replace(",", " "))
+    first, initial = _first_and_initial(given)
+    printed = len(given) > 2 and len(given[-1]) == 1  # the card itself prints an initial
     return {
         "last_name": (_words(left), SURE),
-        "first_name": (given[:1], SURE if len(given) <= 2 else 0.8),
-        "middle_name": (given[1:], 0.9 if len(given) == 2 else GUESS),
+        "first_name": (first, SURE if len(given) <= 2 or printed else 0.8),
+        "middle_name": (initial, 0.9 if len(given) == 2 or printed else GUESS),
     }
 
 
@@ -114,9 +132,10 @@ def _split_given_first(words):
         start -= 1
     if len(words) < 2:
         start = len(words)
+    first, initial = _first_and_initial(words[:start])
     return {
-        "first_name": (words[:1], GUESS),
-        "middle_name": (words[1:start], GUESS),
+        "first_name": (first, GUESS),
+        "middle_name": (initial, GUESS),
         "last_name": (words[start:], GUESS),
     }
 
@@ -125,11 +144,11 @@ def _split_surname_first(words):
     end = 0
     while end < len(words) - 1 and words[end].upper() in SURNAME_PARTICLES:
         end += 1
-    rest = words[end + 1:]
+    first, initial = _first_and_initial(words[end + 1:])
     return {
         "last_name": (words[:end + 1], GUESS),
-        "first_name": (rest[:1], GUESS),
-        "middle_name": (rest[1:], GUESS),
+        "first_name": (first, GUESS),
+        "middle_name": (initial, GUESS),
     }
 
 
@@ -169,10 +188,12 @@ def clean_name_part(value):
     return _normalize(value)
 
 
-def clean_middle_name(value):
-    """A script that sends the text "null" or "undefined" means "no middle name"."""
+def clean_middle_initial(value):
+    """Only the initial is kept: "Santos", "s." and "Dela Cruz" give "S", "S" and "D". "null", "N/A" or "-" mean none."""
     text = _normalize(value)
-    return "" if text.lower() in ("null", "undefined") else text
+    if text.lower() in ("null", "undefined") or is_placeholder(text):
+        return ""
+    return next(ch for ch in text if ch.isalpha()).upper()
 
 
 def clean_suffix(value):

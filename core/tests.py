@@ -17,7 +17,7 @@ from django.utils import timezone
 
 from . import services
 from .models import (
-    Borrowing, BorrowRequest, Delivery, DeliveryStatus, Item, ItemSubscription, Notification, NotificationType,
+    Borrowing, BorrowingStatus, BorrowRequest, Delivery, DeliveryStatus, Item, ItemSubscription, Notification, NotificationType,
     PasswordResetCode, RequestStatus, User,
 )
 from .notifications import create_notification, deliver_one
@@ -29,8 +29,8 @@ def post(client, url, data, method="post", **extra):
     return getattr(client, method)(url, data=json.dumps(data), content_type="application/json", **extra)
 
 
-def schedule(hours_from_now=2, length_hours=48):
-    start = timezone.localtime(timezone.now() + timedelta(hours=hours_from_now))
+def schedule(length_hours=48):
+    start = timezone.localtime().replace(hour=9, minute=0, second=0, microsecond=0) + timedelta(days=1)
     end = start + timedelta(hours=length_hours)
     return {
         "borrow_date": start.strftime("%Y-%m-%d"), "borrow_time": start.strftime("%H:%M"),
@@ -216,6 +216,28 @@ class InventoryFlowTests(TestCase):
         data["return_date"], data["return_time"] = data["borrow_date"], data["borrow_time"]
         res = post(self.client, "/api/requests/", data)
         self.assertIn("return_date", res.json()["errors"])
+
+    def test_borrow_lasts_at_least_three_hours_within_office_hours(self):
+        day = (timezone.localdate() + timedelta(days=1)).isoformat()
+        next_day = (timezone.localdate() + timedelta(days=2)).isoformat()
+        cases = [  # borrow time, return day, return time -> field with the error, or None when accepted
+            ("09:00", day, "11:59", "return_date"),       # 2 hours 59 minutes
+            ("09:00", day, "12:00", None),                # exactly 3 hours
+            ("06:30", day, "12:00", "borrow_date"),       # before the office opens
+            ("17:00", next_day, "09:00", "borrow_date"),  # no pickups at closing time
+            ("16:30", next_day, "07:00", None),           # a late pickup comes back the next morning
+            ("09:00", day, "17:00", None),                # returns are taken until 5:00 PM
+            ("09:00", day, "17:30", "return_date"),       # after closing
+        ]
+        for borrow, return_day, return_time, error in cases:
+            res = self.submit(borrow_date=day, borrow_time=borrow, return_date=return_day, return_time=return_time)
+            errors = res.json().get("errors", {})
+            if error:
+                self.assertIn(error, errors, (borrow, return_time))
+            else:
+                self.assertEqual(res.status_code, 201, (borrow, return_time, errors))
+        res = self.submit(borrow_date=day, borrow_time="09:00", return_date=day, return_time="10:00")
+        self.assertEqual(res.json()["errors"]["return_date"], "The item must be borrowed for at least 3 hours.")
 
     def test_full_lifecycle_and_inventory_counts(self):
         req = BorrowRequest.objects.get(request_id=self.submit(quantity=2).json()["request"]["id"])
@@ -461,6 +483,49 @@ class EmailAndSmsDeliveryTests(TestCase):
         self.assertEqual(note.deliveries.get(channel="email").status, DeliveryStatus.SENT)
         self.assertEqual(fresh.deliveries.get(channel="email").status, DeliveryStatus.PENDING)
 
+    def test_messages_older_than_a_day_are_skipped_not_sent_late(self):
+        old_failed, old_pending, recent_failed = self.notify(), self.notify(), self.notify()
+        Notification.objects.filter(pk__in=[old_failed.pk, old_pending.pk]).update(
+            created_at=timezone.now() - timedelta(days=2))
+        Notification.objects.filter(pk=recent_failed.pk).update(created_at=timezone.now() - timedelta(hours=1))
+        Delivery.objects.filter(notification__in=[old_failed, recent_failed], channel="email").update(
+            status=DeliveryStatus.FAILED, attempts=1, attempted_at=timezone.now() - timedelta(hours=1))
+
+        call_command("process_due_notifications", stdout=StringIO())
+        self.assertEqual(len(mail.outbox), 1)  # only the recent one goes out
+        for note in (old_failed, old_pending):
+            delivery = note.deliveries.get(channel="email")
+            self.assertEqual((delivery.status, delivery.error), (DeliveryStatus.SKIPPED, "Too old to send."))
+        self.assertEqual(recent_failed.deliveries.get(channel="email").status, DeliveryStatus.SENT)
+
+    def test_an_old_overdue_reminder_is_still_retried_while_the_item_is_out(self):
+        now = timezone.now()
+        item = Item.objects.create(name="Projector", category="av", total_qty=3)
+
+        def overdue_note(code, status, attempts):
+            req = BorrowRequest.objects.create(
+                request_id=f"R{code}", user=self.user, item=item, quantity=1, reason="class_activity",
+                borrow_at=now - timedelta(days=3), return_at=now - timedelta(days=2), status=RequestStatus.FULFILLED)
+            borrowing = Borrowing.objects.create(
+                borrowing_id=f"B{code}", request=req, user=self.user, item=item, quantity=1,
+                picked_up_at=now - timedelta(days=3), due_at=now - timedelta(days=2), status=status)
+            note = create_notification(self.user, NotificationType.OVERDUE, f"B{code} is overdue.", borrowing=borrowing,
+                                       dedupe_key=f"overdue:{borrowing.pk}", channels=("web", "email"))
+            Notification.objects.filter(pk=note.pk).update(created_at=now - timedelta(days=2))
+            Delivery.objects.filter(notification=note, channel="email").update(
+                status=DeliveryStatus.FAILED, attempts=attempts, attempted_at=now - timedelta(hours=1))
+            return note
+
+        overdue = overdue_note("00001", BorrowingStatus.ACTIVE, attempts=1)
+        worn_out = overdue_note("00002", BorrowingStatus.ACTIVE, attempts=3)
+        returned = overdue_note("00003", BorrowingStatus.RETURNED, attempts=1)
+
+        call_command("process_due_notifications", stdout=StringIO())
+        self.assertEqual(overdue.deliveries.get(channel="email").status, DeliveryStatus.SENT)
+        self.assertEqual(worn_out.deliveries.get(channel="email").status, DeliveryStatus.FAILED)  # 3 tries is the cap
+        self.assertEqual(returned.deliveries.get(channel="email").status, DeliveryStatus.SKIPPED)  # already back
+        self.assertEqual(len(mail.outbox), 1)
+
     def test_an_email_another_sender_is_sending_is_not_sent_twice(self):
         note = self.notify()
         note.deliveries.filter(channel="email").update(attempts=1, attempted_at=timezone.now())
@@ -556,14 +621,10 @@ class CustomAdminPagesTests(TestCase):
             data=json.dumps({"email": "admin@reuse.com", "password": "Admin@1234"}),
             content_type="application/json",
         )
-        # A password alone never finishes an administrator's login: the face step comes next.
-        response = login(self.client)
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["next"], "email_code")  # the emailed code, then the school ID
+        # The superuser signs in with the password alone and lands on the custom dashboard.
         self.assertEqual(self.client.get("/admin-dashboard/").status_code, 302)
-        # Once signed in, an administrator lands on the custom dashboard.
-        with self.settings(FACE_LOGIN_EXEMPT_SUPERUSERS=True):
-            self.assertEqual(login(Client()).json()["redirect"], "/admin-dashboard/")
+        self.assertEqual(login(self.client).json(), {"ok": True, "redirect": "/admin-dashboard/"})
+        self.assertEqual(self.client.get("/admin-dashboard/").status_code, 200)
 
     def test_rejecting_with_the_longest_reason_and_item_name_is_saved_and_notified(self):
         item = Item.objects.create(name="P" * 150, category="av", total_qty=3)  # the longest name allowed

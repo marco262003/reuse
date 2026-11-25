@@ -41,7 +41,7 @@ class UserAdmin(BaseUserAdmin):
         ("Name", {"fields": ("first_name", "middle_name", "last_name", "suffix")}),
         ("Profile", {"fields": ("mobile", "user_type", "is_email_verified", "notify_email", "notify_sms")}),
         ("From the school ID", {"fields": (
-            "student_id_number", "program", "year_level", "college", "date_of_birth", "sex", "address", "id_valid_until",
+            "student_id_number", "program", "year_level", "college", "sex",
         )}),
         ("Face login", {"fields": ("face_model", "face_enrolled_at", "consent_at")}),
         ("Permissions", {"fields": ("is_active", "is_staff", "is_superuser", "groups", "user_permissions")}),

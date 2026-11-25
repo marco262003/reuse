@@ -28,5 +28,5 @@ class Command(BaseCommand):
             email=email, password=password, first_name="REUSE", last_name="Administrator", user_type="staff",
         )
         self.stdout.write(self.style.SUCCESS(
-            f"Created staff administrator: {admin.email}. At the first login they add a school ID for the face scan."
+            f"Created staff administrator: {admin.email}. They sign in with their password; no face scan."
         ))

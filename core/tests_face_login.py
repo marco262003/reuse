@@ -273,13 +273,19 @@ class FallbackTests(FaceLoginCase):
 
 
 class AccountsWithoutAFaceTests(FaceLoginCase):
-    def test_command_line_admin_must_add_an_id_and_scan_unless_exempted(self):
+    def test_superusers_log_in_with_their_password_only(self):
         admin = User.objects.create_superuser("admin@reuse.com", PASSWORD, first_name="REUSE", last_name="Administrator")
-        res = self.password_step(user=admin)
-        self.assertEqual(res.json()["next"], "email_code")  # the inbox first, then the ID
-        self.assertFalse(self.logged_in())  # the password alone is not enough for an administrator
-        with self.settings(FACE_LOGIN_EXEMPT_SUPERUSERS=True):
-            self.assertEqual(self.password_step(Client(), user=admin).json(), {"ok": True, "redirect": "/admin-dashboard/"})
+        self.assertEqual(self.password_step(user=admin).json(), {"ok": True, "redirect": "/admin-dashboard/"})
+        self.assertTrue(self.logged_in())
+        self.assertEqual(mail.outbox, [])  # no sign-in code either
+
+        # A face on file changes nothing for a superuser...
+        User.objects.filter(pk=admin.pk).update(face_template=template_for(ANA), face_model="fake-faces")
+        self.assertEqual(self.password_step(Client(), user=admin).json()["redirect"], "/admin-dashboard/")
+        # ...while staff who are not superusers still scan.
+        self.user.is_staff = True
+        self.user.save()
+        self.assertEqual(self.password_step(Client()).json()["next"], "face_scan")
 
     def test_account_without_a_face_adds_its_id_then_scans(self):
         user = make_user("ben@g.batstate-u.edu.ph", "+639172222222", person=None)

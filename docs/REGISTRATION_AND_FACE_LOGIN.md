@@ -106,14 +106,13 @@ The stored template is never sent to the browser, and neither is the similarity 
 | Column | Type | Notes |
 | --- | --- | --- |
 | `first_name` | varchar(60) | Required |
-| `middle_name` | varchar(60) | May be empty or a single letter |
+| `middle_name` | varchar(60) | Middle initial: empty or one letter (older accounts may still hold a full name until edited) |
 | `last_name` | varchar(60) | Required; compound surnames stay whole |
 | `suffix` | varchar(10) | Empty, or Jr, Sr, II, III, IV, V, or other short text |
 | `student_id_number` | varchar(20), unique, null | One account per ID number |
-| `date_of_birth` | date, null | |
-| `program` | varchar(120) | |
-| `year_level` | varchar(20) | `1` to `6` |
-| `sex`, `address`, `college`, `id_valid_until` | varchar | Filled only if printed on the ID or typed |
+| `program` | varchar(120) | Typed by the student |
+| `year_level` | varchar(20) | `1` to `6`, chosen by the student |
+| `sex`, `college` | varchar | Optional, typed by the student |
 | `face_template` | bytea, null | Encrypted face template. Not a photo. |
 | `face_model` | varchar(40) | Which engine made the template |
 | `face_enrolled_at` | timestamptz, null | |
@@ -229,7 +228,7 @@ A field that wasn't read is left out, never sent as `""`, `null` or `"N/A"`. Onl
 
 ```json
 {"first_name": "Juan", "middle_name": "", "last_name": "Dela Cruz", "suffix": "Jr",
- "student_id_number": "21-12345", "date_of_birth": "2004-05-17", "program": "BS Information Technology", "year_level": "3",
+ "student_id_number": "21-12345", "program": "BS Information Technology", "year_level": "3",
  "email": "juan@g.batstate-u.edu.ph", "mobile": "+639171234567", "user_type": "student",
  "password": "...", "confirm_password": "...", "consent": true}
 ```
@@ -304,8 +303,8 @@ One list, `FIELDS` in `core/registration_fields.py`, is the only place a field's
 | `last_name`, `first_name` | ID-derived | Yes |
 | `middle_name`, `suffix` | ID-derived | No |
 | `student_id_number` | ID-derived | Yes |
-| `program`, `year_level` | ID-derived | Students only |
-| `college`, `date_of_birth`, `sex`, `address`, `id_valid_until` | ID-derived | No |
+| `program`, `year_level` | Manual only | Students only |
+| `college`, `sex` | Manual only | No |
 | `email`, `mobile`, `user_type` | Manual only | Yes |
 | `password`, `confirm_password` | Manual only, `autocomplete="new-password"` | Yes |
 | `consent` | Manual only | Yes |
@@ -317,10 +316,10 @@ A field added later is manual unless it is declared ID-derived. Validation depen
 `parse_name(raw, name_format, ocr_confidence)` in `core/names.py` is a pure function with no Django imports.
 
 - Suffixes (`JR`, `JR.`, `SR`, `II`, `III`, `IV`) are taken out first, wherever they are, and returned separately.
-- **Comma format:** left of the first comma is `last_name`; on the right, the first word is `first_name` and the rest is `middle_name`.
-- **No comma:** first word, optional middle, and a surname that keeps its particles (`DELA CRUZ`, `DE LA SALLE`, `VAN DER BERG`). Marked low confidence.
+- **Comma format:** left of the first comma is `last_name`. On the right, the last word (with any particle before it, as in `DELA CRUZ`) is the middle name, and only its initial is kept in `middle_name`; the words before it are `first_name`. So `REYES, ANA MARIE D.` gives "Ana Marie" and "D".
+- **No comma:** given names, then a surname that keeps its particles (`DELA CRUZ`, `DE LA SALLE`, `VAN DER BERG`); the given names split the same way. Marked low confidence.
 - **Comma template but OCR lost the comma:** the surname is still taken from the front, and the result is marked low confidence.
-- `N/A`, `NA`, `NONE`, `-`, `.` and stray symbols count as empty. A single letter is a valid middle initial.
+- `N/A`, `NA`, `NONE`, `-`, `.` and stray symbols count as empty. A typed middle name is saved as its initial ("Santos" or "s." become "S"), and full names show it with a dot: "Juan S. Dela Cruz".
 - ALL-CAPS words become Title Case; words already in mixed case are kept as printed.
 - Each part gets its own confidence. The raw OCR string goes to `core_iddocument.raw_name` only.
 - Parts that were not found are left out, never returned as `""`.
@@ -353,7 +352,6 @@ All tunable values are in `core/registration_config.py`, loaded by `settings.py`
 | `FACE_MATCH_THRESHOLD` | 0.363 (cosine similarity, SFace) |
 | `FACE_MAX_FAILED_SCANS`, `FACE_PAUSE_MINUTES` | 3, 15 |
 | `FACE_UNUSABLE_SCANS_PER_SIGN_IN` | 10 |
-| `FACE_LOGIN_EXEMPT_SUPERUSERS` | False |
 | `ID_FACE_MIN_PIXELS`, `SELFIE_FACE_MIN_SHARE` | 60 pixels wide; 15% of the frame's width |
 | `LIVENESS_TURN_STEPS`, `LIVENESS_FRAMES_PER_STEP`, `LIVENESS_CHALLENGE_SECONDS` | 2, 4, 60 |
 | `LIVENESS_TURN_MIN`, `LIVENESS_CENTER_MAX`, `LIVENESS_SAME_PERSON_MIN` | 0.14, 0.08, 0.30 |
@@ -386,7 +384,7 @@ All tunable values are in `core/registration_config.py`, loaded by `settings.py`
 
 - 142 automated tests pass on SQLite and on PostgreSQL, and 8 tests of the autofill rules pass under Node.js. These replace storage, OCR and the face engine with stand-ins. Storage calls are also checked against Amazon's published S3 API.
 - The real OCR and face engines, through the real endpoints, on a made-up ID card with a sample portrait:
-  - a tilted photo and a sideways PDF were both read correctly (name parts, suffix, ID number, program, college, date of birth, validity);
+  - a tilted photo and a sideways PDF were both read correctly (at that time also program, college, date of birth and validity; the form now reads only the name parts, suffix and SR-code);
   - the template made from the card matched the portrait itself at 0.96 to 0.97. This is the same photo on both sides, so it shows the parts are wired together correctly, not how accurate matching is;
   - a still photo of the right person was rejected by the liveness check;
   - two faces, no face, and a card with no portrait were each refused with the right message.
@@ -405,7 +403,7 @@ All tunable values are in `core/registration_config.py`, loaded by `settings.py`
 - **The reference is a small printed portrait.** Matching a live face to a photographed ID card rejects the right person more often than matching two selfies. The threshold is the model's published value and has not been tuned.
 - **Liveness is basic.** The head-turn check stops a printed photo, a screenshot or a still image, because a flat picture can't move like a head. It does not stop a video of the person turning their head the right way, a face-swap tool, or software that feeds fake camera frames to the browser. The stronger option is a commercial service such as Amazon Rekognition Face Liveness, which costs money per check, sends face video to Amazon, and needs a React component and Amazon Cognito.
 - **The email code is a second way in.** Anyone with the password and access to the school mailbox can log in without a face scan. That is no weaker than the existing password reset, which the same mailbox already controls, but it means the face scan is not the only gate.
-- **Administrators do the face scan too.** They are the most powerful accounts, so `FACE_LOGIN_EXEMPT_SUPERUSERS` is False and the Django admin at `/admin/` sends people to the REUSE login instead of its own password-only form.
+- **Superusers skip the face scan.** They sign in with their password alone, so the superuser password is the only thing protecting the most powerful account: make it strong. The Django admin at `/admin/` still sends people to the REUSE login. Staff who are not superusers do the face scan.
 - **OCR mapping is untuned.** Autofill may miss fields on real cards; the person simply types them.
 - **Speed.** Reading one ID took 3 to 10 seconds on a 4-core PC, longest for PDFs. The first read after the server starts is slower while the models load.
 - **The ID endpoints are open to visitors.** Nobody has an account yet when they sign up, so these calls are tied to a sign-up session and rate-limited, not logged in. A public site should also have a rate limiter in front.
@@ -414,7 +412,7 @@ All tunable values are in `core/registration_config.py`, loaded by `settings.py`
 
 ## 11. Decisions I made that you can overrule
 
-1. Only names and the ID number are required of everyone; program and year level only of students; date of birth is optional.
+1. Only names and the ID number are required of everyone; program and year level only of students. Date of birth, address and "ID valid until" are no longer collected.
 2. ID images are deleted as soon as the account exists. Only a hash and metadata remain.
 3. Command-line administrator accounts skip the face scan unless they add an ID.
 4. The email code can be requested when the camera doesn't work, not only after 3 failed scans. Without that, nobody could log in on a computer with no webcam.

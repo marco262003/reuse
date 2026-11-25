@@ -98,8 +98,14 @@ def validate_request_payload(data):
     return_at = _parse_moment(data, "return", errors)
     if borrow_at and borrow_at < timezone.now() - timedelta(minutes=5):
         errors["borrow_date"] = "The borrow date and time cannot be in the past."
-    if borrow_at and return_at and return_at <= borrow_at:
-        errors["return_date"] = "The return date and time must be after the borrow date and time."
+    opens, closes = settings.OFFICE_OPENS, settings.OFFICE_CLOSES
+    clock = lambda t: f"{t:%I:%M %p}".lstrip("0")
+    if borrow_at and not opens <= timezone.localtime(borrow_at).time() < closes:
+        errors["borrow_date"] = f"Items can be picked up from {clock(opens)} until before {clock(closes)}."
+    if return_at and not opens <= timezone.localtime(return_at).time() <= closes:
+        errors["return_date"] = f"Items can be returned from {clock(opens)} to {clock(closes)}."
+    elif borrow_at and return_at and return_at - borrow_at < timedelta(hours=settings.MIN_BORROW_HOURS):
+        errors["return_date"] = f"The item must be borrowed for at least {settings.MIN_BORROW_HOURS} hours."
 
     reason = data.get("reason")
     reason_other = (data.get("reason_other") or "").strip()[:200]

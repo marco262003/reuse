@@ -72,6 +72,7 @@
   <div id="modal-root"></div>
   <div id="toast-root" aria-live="polite"></div>
 
+  {{ borrow_rules|json_script:"borrow-rules" }}
   <script>
     window.REUSE = window.REUSE || {};
     REUSE.placeholder = "{% static 'img/placeholder.svg' %}";
@@ -80,6 +81,7 @@
   <script src="{% static 'js/shell.js' %}"></script>
   <script src="{% static 'js/api.js' %}"></script>
   <script src="{% static 'js/common.js' %}"></script>
+  <script src="{% static 'js/slots.js' %}"></script>
   <script src="{% static 'js/items-ui.js' %}"></script>
   {% block scripts %}{% endblock %}
 </body>

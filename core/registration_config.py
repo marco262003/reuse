@@ -51,9 +51,6 @@ SELFIE_FACE_MIN_SHARE = 0.15       # a face must fill this share of the camera f
 FACE_MAX_FAILED_SCANS = 3          # failed scans before the email-code fallback
 FACE_PAUSE_MINUTES = 15            # how long those failures count, and face scan stays paused
 FACE_UNUSABLE_SCANS_PER_SIGN_IN = 10
-# False: administrators do the face scan like everyone else (they add an ID at first login).
-# They are the most powerful accounts, so a password alone must not be enough for them.
-FACE_LOGIN_EXEMPT_SUPERUSERS = False
 # Encrypts stored face templates. Set a dedicated value in production:
 #   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 # Several keys may be listed, comma-separated: the first encrypts, all can decrypt. To replace
@@ -78,9 +75,10 @@ PENDING_LOGIN_SECONDS = 5 * 60     # time allowed between the password and the f
 
 
 # --- School ID templates ------------------------------------------------------------
-# How to find each field on a school's card. "labels" are the words printed before (or
-# above) a value. These are untuned guesses until tried on real cards; anything not found
-# is simply left for the person to type.
+# How to find the name and SR-code on a school's card. "labels" are the words printed before (or
+# above) a value. Only the name and SR-code are read; the other labels stay so those lines are
+# never taken for a name. These are untuned guesses until tried on real cards (run
+# `python manage.py check_id_template <photo>`); anything not found is left for the person to type.
 ID_TEMPLATE = os.environ.get("ID_TEMPLATE", "batstateu")
 ID_TEMPLATES = {
     "batstateu": {
@@ -97,10 +95,10 @@ ID_TEMPLATES = {
             "address": ("address",),
             "id_valid_until": ("valid until", "valid thru", "validity", "expires", "expiry"),
         },
+        # Header text, dropped from every line (a web address is dropped too). Matched ignoring case,
+        # spacing and a line split in two.
+        "noise": ("batangas state university", "the national engineering university", "republic of the philippines"),
         # Lines that are never a person's name.
-        "ignore": (
-            "batangas state university", "national engineering university", "republic of the philippines",
-            "student", "faculty", "staff", "employee", "identification", "signature", "campus",
-        ),
+        "ignore": ("student", "faculty", "staff", "employee", "identification", "signature", "campus"),
     },
 }

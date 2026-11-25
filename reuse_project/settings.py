@@ -8,6 +8,7 @@ Local development values are loaded from the .env file.
 
 import os
 import sys
+from datetime import time
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -78,7 +79,6 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
-    "anymail",
     "core",
 ]
 
@@ -232,13 +232,6 @@ if os.environ.get("EMAILJS_SERVICE_ID"):
     EMAILJS_TEMPLATE_ID = os.environ.get("EMAILJS_TEMPLATE_ID", "")
     EMAILJS_PUBLIC_KEY = os.environ.get("EMAILJS_PUBLIC_KEY", "")
     EMAILJS_PRIVATE_KEY = os.environ.get("EMAILJS_PRIVATE_KEY", "")
-elif os.environ.get("MAILJET_API_KEY"):
-    # Mailjet over HTTPS (port 443): works on networks that block the email ports.
-    EMAIL_BACKEND = "anymail.backends.mailjet.EmailBackend"
-    ANYMAIL = {
-        "MAILJET_API_KEY": os.environ["MAILJET_API_KEY"],
-        "MAILJET_SECRET_KEY": os.environ.get("MAILJET_SECRET_KEY", ""),
-    }
 elif os.environ.get("EMAIL_HOST"):
     EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
     EMAIL_TIMEOUT = 20  # seconds; Django's default waits forever and would freeze the background sender
@@ -283,3 +276,8 @@ NOTIFY_IN_BACKGROUND = "test" not in sys.argv
 # After that, process_due_notifications closes it: a pending request is declined and an
 # approved reservation is canceled, so its units go back into stock.
 PICKUP_GRACE_HOURS = 24
+# Office hours, every day (Philippine time). Pickups start before closing; returns are taken
+# until closing. The request form reads these too, so they are set only here.
+OFFICE_OPENS = time(7, 0)
+OFFICE_CLOSES = time(17, 0)
+MIN_BORROW_HOURS = 3

@@ -271,7 +271,7 @@ def _read_user_form(request, user=None):
     post = request.POST
     values = {
         "first_name": names.clean_name_part(post.get("first_name")),
-        "middle_name": names.clean_middle_name(post.get("middle_name")),
+        "middle_name": names.clean_middle_initial(post.get("middle_name")),
         "last_name": names.clean_name_part(post.get("last_name")),
         "suffix": names.clean_suffix(post.get("suffix")),
         "email": v.normalize_email(post.get("email")),
@@ -280,7 +280,7 @@ def _read_user_form(request, user=None):
     }
     others = User.objects.exclude(pk=user.pk) if user else User.objects.all()
     errors = []
-    for name, label, required in (("first_name", "First name", True), ("middle_name", "Middle name", False), ("last_name", "Last name", True)):
+    for name, label, required in (("first_name", "First name", True), ("middle_name", "Middle initial", False), ("last_name", "Last name", True)):
         if err := names.check_name_part(values[name], required): errors.append(f"{label}: {err}")
     if err := names.check_suffix(values["suffix"]): errors.append(f"Suffix: {err}")
     if err := v.check_email(values["email"]): errors.append(err)

@@ -86,8 +86,8 @@ class AutofillTests(RegistrationCase):
     def test_reads_only_id_derived_fields(self):
         data = self.read_id()
         self.assertEqual({name: item["value"] for name, item in data["fields"].items()}, {
-            "last_name": "Dela Cruz", "first_name": "Juan", "middle_name": "Santos", "suffix": "Jr",
-            "student_id_number": "21-12345", "program": "BS Information Technology", "date_of_birth": "2004-05-17",
+            "last_name": "Dela Cruz", "first_name": "Juan", "middle_name": "S", "suffix": "Jr",
+            "student_id_number": "21-12345",
         })
         self.assertTrue(set(data["fields"]) <= rf.ID_DERIVED)
         self.assertFalse(set(data["fields"]) & rf.MANUAL_ONLY)
@@ -144,14 +144,14 @@ class AutofillTests(RegistrationCase):
 
     def test_back_of_the_card_fills_gaps_but_the_front_wins(self):
         FakeOCR.pages = {  # by picture width
-            200: lines("REYES, ANA", "SR-CODE: 21-00001"),
-            240: lines("Address: 123 Rizal St, Batangas City", "SR-CODE: 99-99999"),
+            200: lines("REYES, ANA"),
+            240: lines("DELA CRUZ, JUAN", "SR-CODE: 99-99999"),
         }
         self.upload(picture(size=(200, 160)))
         self.upload(picture(faces=0, size=(240, 160)), side="back")
         fields = self.extract().json()["fields"]
-        self.assertEqual(fields["address"]["value"], "123 Rizal St, Batangas City")
-        self.assertEqual(fields["student_id_number"]["value"], "21-00001")
+        self.assertEqual(fields["student_id_number"]["value"], "99-99999")  # a gap the back fills
+        self.assertEqual(fields["last_name"]["value"], "Reyes")  # the front wins
 
     def test_schema_endpoint_serves_the_classification(self):
         data = self.client.get("/api/registration/schema/").json()
@@ -262,8 +262,8 @@ class RegisterTests(RegistrationCase):
         self.assertEqual(res.status_code, 201, res.content)
         self.assertEqual(res.json()["message"], "A verification link has been sent to your school email.")
         user = User.objects.get()
-        self.assertEqual((user.first_name, user.middle_name, user.last_name, user.suffix), ("Juan", "Santos", "Dela Cruz", "Jr"))
-        self.assertEqual((user.full_name, user.short_name), ("Juan Santos Dela Cruz Jr", "Juan Dela Cruz"))
+        self.assertEqual((user.first_name, user.middle_name, user.last_name, user.suffix), ("Juan", "S", "Dela Cruz", "Jr"))  # a typed full middle name keeps its initial
+        self.assertEqual((user.full_name, user.short_name), ("Juan S. Dela Cruz Jr", "Juan Dela Cruz"))
         self.assertEqual((user.student_id_number, user.program, user.year_level), ("21-12345", "BS Information Technology", "3"))
         self.assertEqual((user.email, user.mobile, user.user_type), ("juan@g.batstate-u.edu.ph", "+639171234567", "student"))
         self.assertNotIn(PASSWORD, user.password)
@@ -298,13 +298,13 @@ class RegisterTests(RegistrationCase):
         self.read_id()
         res = self.register(
             first_name="Juan2", middle_name="-", last_name="N/A", suffix="ElevenChars", student_id_number="",
-            program="", year_level="9", date_of_birth="2999-01-01", sex="x", email="juan@gmail.com", mobile="12345",
+            program="", year_level="9", sex="x", email="juan@gmail.com", mobile="12345",
             password="weak", confirm_password="other", consent=False,
         )
         self.assertEqual(res.status_code, 400)
         self.assertEqual(set(res.json()["errors"]), {
-            "first_name", "middle_name", "last_name", "suffix", "student_id_number", "program", "year_level",
-            "date_of_birth", "sex", "email", "mobile", "password", "confirm_password", "consent",
+            "first_name", "last_name", "suffix", "student_id_number", "program", "year_level",  # "-" = no initial
+            "sex", "email", "mobile", "password", "confirm_password", "consent",
         })
         self.assertEqual(User.objects.count(), 0)
         self.assertEqual(self.register(consent="yes").json()["errors"], {"consent": "Please agree before continuing."})

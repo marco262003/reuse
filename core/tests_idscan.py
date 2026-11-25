@@ -6,6 +6,7 @@ Tests that need the real model files are skipped when they have not been downloa
 import base64
 import io
 import json
+import tempfile
 from pathlib import Path
 from unittest import skipUnless
 from unittest.mock import patch
@@ -17,11 +18,12 @@ from botocore.config import Config
 from botocore.response import StreamingBody
 from botocore.stub import Stubber
 from django.conf import settings
+from django.core.management import call_command
 from django.test import SimpleTestCase, override_settings
 from PIL import Image, ImageDraw
 
 from .idscan import faces, liveness, mapping, preprocess, storage
-from .testing import lines, picture
+from .testing import FAKE_ENGINES, FakeOCR, lines, picture
 
 TEMPLATE = settings.ID_TEMPLATES["batstateu"]
 MODELS_HERE = all((Path(settings.FACE_MODEL_DIR) / name).is_file()
@@ -171,17 +173,14 @@ class PreprocessTests(SimpleTestCase):
 
 
 class MappingTests(SimpleTestCase):
-    def test_labels_on_the_same_line_or_the_line_above(self):
+    def test_only_the_name_and_sr_code_are_read(self):
         found = values(mapping.map_fields(lines(
             "Name", "DELA CRUZ, JUAN SANTOS", "SR-Code: 21-12345", "Program", "BS Computer Science",
             "Year Level: 3rd Year", "Sex: M", "Date of Birth: May 17, 2004", "Address: 123 Rizal St, Batangas City",
             "College: College of Informatics and Computing Sciences", "Valid until: July 2027",
         ), TEMPLATE))
         self.assertEqual(found, {
-            "last_name": "Dela Cruz", "first_name": "Juan", "middle_name": "Santos", "student_id_number": "21-12345",
-            "program": "BS Computer Science", "year_level": "3", "sex": "male", "date_of_birth": "2004-05-17",
-            "address": "123 Rizal St, Batangas City", "college": "College of Informatics and Computing Sciences",
-            "id_valid_until": "July 2027",
+            "last_name": "Dela Cruz", "first_name": "Juan", "middle_name": "S", "student_id_number": "21-12345",
         })
 
     def test_values_without_labels_are_found_by_their_look(self):
@@ -191,13 +190,17 @@ class MappingTests(SimpleTestCase):
             "COLLEGE OF ENGINEERING", "2ND YEAR", "A.Y. 2026-2027", "juan@g.batstate-u.edu.ph",
         ), TEMPLATE)
         self.assertEqual(values(extraction), {
-            "last_name": "Reyes", "first_name": "Ana", "middle_name": "Marie D", "student_id_number": "21-54321",
-            "program": "Bachelor of Science in Information Technology", "college": "COLLEGE OF ENGINEERING",
-            "year_level": "2", "id_valid_until": "A.Y. 2026-2027",
+            "last_name": "Reyes", "first_name": "Ana Marie", "middle_name": "D", "student_id_number": "21-54321",
         })
         self.assertEqual((extraction.raw_name, extraction.name_format), ("REYES, ANA MARIE D.", "comma"))
-        # A guess is trusted less than a value that followed its label.
-        self.assertLess(extraction.fields["program"]["confidence"], 0.7)
+
+    def test_header_text_and_web_addresses_are_dropped_even_when_split(self):
+        # Without the filter the name guess would take "BATANGAS STATE": all lines are equally tall.
+        extraction = mapping.map_fields(lines(
+            "BATANGAS STATE", "UNIVERSITY", "The National Engineering University", "www.batstate-u.edu.ph",
+            "DELA CRUZ JUAN SANTOS",
+        ), TEMPLATE)
+        self.assertEqual(values(extraction), {"last_name": "Dela Cruz", "first_name": "Juan", "middle_name": "S"})
 
     def test_surname_on_its_own_line(self):
         extraction = mapping.map_fields(lines("DELA CRUZ,", "JUAN SANTOS", "SR-CODE 21-12345"), TEMPLATE)
@@ -206,18 +209,52 @@ class MappingTests(SimpleTestCase):
 
     def test_lost_comma_keeps_surname_first_but_is_marked(self):
         extraction = mapping.map_fields(lines("BATANGAS STATE UNIVERSITY", "DELA CRUZ JUAN SANTOS"), TEMPLATE)
-        self.assertEqual(values(extraction), {"last_name": "Dela Cruz", "first_name": "Juan", "middle_name": "Santos"})
+        self.assertEqual(values(extraction), {"last_name": "Dela Cruz", "first_name": "Juan", "middle_name": "S"})
         self.assertTrue(extraction.name_low_confidence)
 
     def test_nothing_readable_gives_nothing(self):
         for text in ([], lines("BATANGAS STATE UNIVERSITY", "STUDENT"), lines("12345", "@@@", "Email: a@b.ph")):
             self.assertEqual(mapping.map_fields(text, TEMPLATE).fields, {})
 
-    def test_dates(self):
-        for text in ("05/17/2004", "05-17-2004", "2004-05-17", "May 17, 2004", "MAY 17 2004", "17 May 2004", "Sep. 3, 2004"):
-            self.assertRegex(mapping.parse_date(text), r"^2004-0[59]-\d\d$", text)
-        for text in ("", "13/40/2004", "tomorrow", "05/17/2999", "01/01/1800"):
-            self.assertEqual(mapping.parse_date(text), "", text)
+    def test_check_id_template_command_prints_the_lines_and_the_fields(self):
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as folder, override_settings(OCR_PROVIDER="core.testing.FakeOCR"):
+            photo = Path(folder) / "card.png"
+            photo.write_bytes(picture())
+            FakeOCR.lines = lines("BATANGAS STATE UNIVERSITY", "REYES, ANA", "SR-CODE: 21-00001")
+            call_command("check_id_template", str(photo), stdout=out)
+        text = out.getvalue()
+        self.assertIn("REYES, ANA", text)
+        self.assertIn("student_id_number: 21-00001", text)
+        FakeOCR.reset()
+
+    @override_settings(**FAKE_ENGINES)
+    def test_check_id_template_reads_the_photo_the_way_sign_up_turns_it(self):
+        # Sign-up reads the image _find_portrait hands back (turned upright); the command must too.
+        FakeOCR.lines = lines("SIDEWAYS GARBAGE")
+        FakeOCR.pages = {240: lines("REYES, ANA", "SR-CODE: 21-00001")}  # FakeOCR picks lines by image width
+        turned = lambda image, provider: (cv2.resize(image, (240, 160)), None)
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as folder, patch("core.registration._find_portrait", turned):
+            photo = Path(folder) / "card.png"
+            photo.write_bytes(picture(size=(200, 160)))
+            call_command("check_id_template", str(photo), stdout=out)
+        FakeOCR.reset()
+        self.assertIn("student_id_number: 21-00001", out.getvalue())
+        self.assertNotIn("SIDEWAYS GARBAGE", out.getvalue())
+
+    @override_settings(**FAKE_ENGINES)
+    def test_check_id_template_without_face_models_reads_the_photo_as_it_is(self):
+        FakeOCR.lines = lines("REYES, ANA")
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as folder, \
+                patch("core.idscan.face_provider", side_effect=faces.FaceEngineUnavailable("models missing")):
+            photo = Path(folder) / "card.png"
+            photo.write_bytes(picture())
+            call_command("check_id_template", str(photo), stdout=out)
+        FakeOCR.reset()
+        self.assertIn("REYES, ANA", out.getvalue())
+        self.assertIn("Face models are missing", out.getvalue())
 
 
 class LivenessTests(SimpleTestCase):

@@ -29,20 +29,17 @@ class Field:
 
 
 FIELDS = (
-    # --- Printed on the school ID: autofilled when OCR reads them, always editable ---
+    # --- Read from the school ID: autofilled when OCR reads them, always editable ---
     Field("last_name", "Last name", ID, required=True, max_length=60),
     Field("first_name", "First name", ID, required=True, max_length=60),
-    Field("middle_name", "Middle name (optional)", ID, max_length=60),
+    Field("middle_name", "Middle initial (optional)", ID, max_length=1),
     Field("suffix", "Suffix (optional)", ID, max_length=10),
     Field("student_id_number", "School ID number", ID, required=True, max_length=20),
-    Field("program", "Course / program", ID, required_for=("student",), max_length=120),
-    Field("year_level", "Year level", ID, required_for=("student",), kind="select", choices=YEAR_LEVELS),
-    Field("college", "College / department (optional)", ID, max_length=120),
-    Field("date_of_birth", "Date of birth (optional)", ID, kind="date"),
-    Field("sex", "Sex (optional)", ID, kind="select", choices=SEXES),
-    Field("address", "Address (optional)", ID, max_length=255),
-    Field("id_valid_until", "ID valid until (optional)", ID, max_length=30),
     # --- Never autofilled, overwritten or cleared ---
+    Field("program", "Course / program", required_for=("student",), max_length=120),
+    Field("year_level", "Year level", required_for=("student",), kind="select", choices=YEAR_LEVELS),
+    Field("college", "College / department (optional)", max_length=120),
+    Field("sex", "Sex (optional)", kind="select", choices=SEXES),
     Field("email", "School email", MANUAL, required=True, kind="email", autocomplete="username"),
     Field("mobile", "Mobile number", MANUAL, required=True, kind="tel", autocomplete="tel-national"),
     Field("user_type", "User type", MANUAL, required=True, kind="select", choices=USER_TYPES),

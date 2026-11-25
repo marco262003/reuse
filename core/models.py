@@ -62,13 +62,10 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     # Read from the school ID at registration; the person can correct any of them.
     student_id_number = models.CharField(max_length=20, unique=True, null=True, blank=True)
-    date_of_birth = models.DateField(null=True, blank=True)
     program = models.CharField(max_length=120, blank=True)
     year_level = models.CharField(max_length=20, blank=True)
     sex = models.CharField(max_length=10, blank=True)
-    address = models.CharField(max_length=255, blank=True)
     college = models.CharField(max_length=120, blank=True)
-    id_valid_until = models.CharField(max_length=30, blank=True)
 
     # Face login. The template is an encrypted list of numbers made from the ID portrait, not a photo.
     face_template = models.BinaryField(null=True, blank=True, editable=False)
@@ -86,7 +83,8 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     @property
     def full_name(self):
-        return " ".join(part for part in (self.first_name, self.middle_name, self.last_name, self.suffix) if part)
+        middle = f"{self.middle_name}." if len(self.middle_name) == 1 else self.middle_name  # older accounts keep a full middle name
+        return " ".join(part for part in (self.first_name, middle, self.last_name, self.suffix) if part)
 
     @property
     def short_name(self):

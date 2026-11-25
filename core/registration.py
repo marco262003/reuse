@@ -6,7 +6,7 @@ import hashlib
 import logging
 import re
 import uuid
-from datetime import date, timedelta
+from datetime import timedelta
 
 from django.conf import settings
 from django.core.cache import cache
@@ -282,17 +282,14 @@ def clean_registration(data):
     """Return (values, errors). The rules are the same whether a value was autofilled or typed."""
     values = {
         "first_name": names.clean_name_part(data.get("first_name")),
-        "middle_name": names.clean_middle_name(data.get("middle_name")),
+        "middle_name": names.clean_middle_initial(data.get("middle_name")),
         "last_name": names.clean_name_part(data.get("last_name")),
         "suffix": names.clean_suffix(data.get("suffix")),
         "student_id_number": _text(data, "student_id_number").upper().replace(" ", ""),
         "program": _text(data, "program"),
         "year_level": _text(data, "year_level"),
         "college": _text(data, "college"),
-        "date_of_birth": None,
         "sex": _text(data, "sex").lower(),
-        "address": _text(data, "address"),
-        "id_valid_until": _text(data, "id_valid_until"),
         "email": v.normalize_email(_text(data, "email")),
         "mobile": v.normalize_mobile(_text(data, "mobile")),
         "user_type": _text(data, "user_type"),
@@ -319,7 +316,7 @@ def clean_registration(data):
     elif values["user_type"] not in UserType.values:
         errors["user_type"] = "Select Student, Faculty or Staff."
 
-    for name in ("program", "year_level", "college", "address", "id_valid_until"):
+    for name in ("program", "year_level", "college"):
         spec = rf.BY_NAME[name]
         if not values[name] and rf.is_required(spec, values["user_type"]):
             errors[name] = v.REQUIRED
@@ -329,14 +326,6 @@ def clean_registration(data):
         errors["year_level"] = "Select a year level."
     if values["sex"] and values["sex"] not in dict(rf.SEXES):
         errors["sex"] = "Select Male or Female, or leave this blank."
-
-    if born := _text(data, "date_of_birth"):
-        try:
-            values["date_of_birth"] = date.fromisoformat(born)
-            if not date(1900, 1, 1) <= values["date_of_birth"] <= date.today():
-                raise ValueError
-        except ValueError:
-            errors["date_of_birth"] = "Enter a valid date of birth."
 
     if err := v.check_email(values["email"]):
         errors["email"] = err

@@ -1,11 +1,10 @@
 """
-Turn OCR lines into registration fields using a school's ID template
+Turn OCR lines into the name and the SR-code using a school's ID template
 (core/registration_config.py). An untuned template still works: anything that
 cannot be found is left out, and the person types it.
 """
 import re
 from dataclasses import dataclass, field
-from datetime import date, datetime
 
 from ..names import NO_COMMA, parse_name
 
@@ -14,11 +13,8 @@ PATTERN = 0.8   # the value matched the template's pattern
 GUESSED = 0.6   # the value was picked by how it looks
 
 SEPARATORS = r"\s*(?:no\.?|number|#)?\s*[:\-–.]*\s*"
-DATE_FORMATS = ("%m/%d/%Y", "%m-%d-%Y", "%Y-%m-%d", "%B %d, %Y", "%b %d, %Y", "%B %d %Y", "%b %d %Y", "%d %B %Y", "%d %b %Y")
-ORDINALS = {"first": "1", "second": "2", "third": "3", "fourth": "4", "fifth": "5", "sixth": "6"}
 PROGRAM_RE = re.compile(r"^(?:bachelor|master|doctor|associate|diploma)\b|^(?:b\.?s\.?|a\.?b\.?|b\.?a\.?|m\.?s\.?|m\.?a\.?)\s+[A-Za-z]", re.I)
-YEAR_LEVEL_RE = re.compile(r"\b([1-6])(?:st|nd|rd|th)\s+year\b|\b(first|second|third|fourth|fifth|sixth)\s+year\b", re.I)
-VALIDITY_RE = re.compile(r"\bA\.?\s?Y\.?\s*\d{4}\s*[-–]\s*\d{4}\b", re.I)
+URL_RE = re.compile(r"www\.|https?:|\.edu\b|\.com\b|\.ph\b", re.I)
 NAME_LINE_RE = re.compile(r"^[^\W\d_](?:[^\W\d_]|[ .,'\-])*$")  # letters and name punctuation only
 COMMA_NAME_RE = re.compile(r"^[^\d,]{2,},\s*[^\d,]{2,}$")
 
@@ -57,28 +53,21 @@ def _labelled(lines, labels):
     return None
 
 
-def parse_date(text):
-    """Return an ISO date for a plausible birth date, or ""."""
-    cleaned = re.sub(r"\s+", " ", text.replace(".", "")).strip()
-    for fmt in DATE_FORMATS:
-        try:
-            found = datetime.strptime(cleaned, fmt).date()
-        except ValueError:
-            continue
-        return found.isoformat() if date(1900, 1, 1) <= found <= date.today() else ""
-    return ""
+def _squash(text):
+    return re.sub(r"[^a-z0-9]", "", text.lower())
 
 
-def _year_level(text):
-    match = YEAR_LEVEL_RE.search(text)
-    if match:
-        return match.group(1) or ORDINALS[match.group(2).lower()]
-    digit = re.fullmatch(r"\s*([1-6])(?:st|nd|rd|th)?\s*", text, re.I)
-    return digit.group(1) if digit else ORDINALS.get(text.strip().lower(), "")
-
-
-def _sex(text):
-    return {"m": "male", "male": "male", "f": "female", "female": "female"}.get(text.strip().lower(), "")
+def _is_noise(text, noise):
+    """
+    A web address, or the school's header text. A piece of a header counts too, so a header
+    split over two lines is caught. shortcut: a misspelled header is not caught (the name
+    guess still skips it when a comma name exists), add fuzzy matching if real cards need it.
+    """
+    squashed = _squash(text)
+    if URL_RE.search(text):
+        return True
+    # 8+ letters for a piece, so a short name such as "Tan" is never taken for part of "Batangas".
+    return any(phrase in squashed or (len(squashed) >= 8 and squashed in phrase) for phrase in noise)
 
 
 def _find_name(lines, used, template):
@@ -106,7 +95,8 @@ def _find_name(lines, used, template):
 
 
 def map_fields(lines, template):
-    lines = [line for line in lines if line.text.strip()]
+    noise = tuple(_squash(phrase) for phrase in template.get("noise", ()))
+    lines = [line for line in lines if line.text.strip() and not _is_noise(line.text, noise)]
     out, used = Extraction(), set()
     found = {}
     for key, labels in template["labels"].items():
@@ -142,27 +132,4 @@ def map_fields(lines, template):
     else:
         out.name_format = NO_COMMA
 
-    if "date_of_birth" in found:
-        out.put("date_of_birth", parse_date(found["date_of_birth"][0]), found["date_of_birth"][1])
-    if "sex" in found:
-        out.put("sex", _sex(found["sex"][0]), found["sex"][1])
-    if "year_level" in found:
-        out.put("year_level", _year_level(found["year_level"][0]), found["year_level"][1])
-    for key in ("program", "college", "address", "id_valid_until"):
-        if key in found:
-            out.put(key, found[key][0], found[key][1] * LABELLED)
-
-    # Values with no label that can be recognised by their look.
-    for i, line in enumerate(lines):
-        if i in used:
-            continue
-        text = line.text.strip()
-        if PROGRAM_RE.match(text):
-            out.put("program", text, line.confidence * GUESSED)
-        elif text.lower().startswith("college of"):
-            out.put("college", text, line.confidence * GUESSED)
-        elif YEAR_LEVEL_RE.search(text):
-            out.put("year_level", _year_level(text), line.confidence * GUESSED)
-        elif VALIDITY_RE.search(text):
-            out.put("id_valid_until", VALIDITY_RE.search(text).group(0), line.confidence * PATTERN)
     return out
