@@ -16,7 +16,8 @@ from django.db.models import F
 from django.utils import timezone
 
 from . import idscan, names, registration_fields as rf, validators as v
-from .idscan import faces, mapping, preprocess, storage
+from .idscan import faces, mapping, preprocess
+from .integrations import aws_s3
 from .models import (
     IDDocument, IDSide, RegistrationDraft, User, UserType, VerificationKind as Kind,
     VerificationOutcome as Outcome, VerificationRecord,
@@ -76,8 +77,8 @@ def _discard(documents):
     for document in documents:
         if not document.image_deleted_at:
             try:
-                storage.delete(document.storage_key)
-            except storage.StorageUnavailable:
+                aws_s3.delete(document.storage_key)
+            except aws_s3.StorageUnavailable:
                 pass
         document.delete()
 
@@ -102,7 +103,7 @@ def purge_expired_drafts():
 # ---------------------------------------------------------------------------
 def start_upload(request, side, content_type, size):
     """Check the declared file and return (document, pre-signed upload)."""
-    if not storage.is_configured():
+    if not aws_s3.is_configured():
         raise ServiceError(NOT_SET_UP, 503)
     errors = {}
     megabytes = settings.ID_UPLOAD_MAX_BYTES // (1024 * 1024)
@@ -129,8 +130,8 @@ def start_upload(request, side, content_type, size):
         draft.face_template, draft.face_model = None, ""  # a new front voids the earlier portrait
     draft.save(update_fields=["uploads", "face_template", "face_model"])
     try:
-        return document, storage.presigned_upload(key, content_type)
-    except storage.StorageUnavailable as exc:
+        return document, aws_s3.presigned_upload(key, content_type)
+    except aws_s3.StorageUnavailable as exc:
         raise ServiceError(UNAVAILABLE, 503) from exc
 
 
@@ -150,10 +151,10 @@ def _limit_extractions(draft, ip):
 def _read_upload(document):
     """The uploaded file's bytes, checked by size and by signature (not by its name or declared type)."""
     try:
-        data = storage.fetch(document.storage_key)
-    except storage.FileTooLarge as exc:
+        data = aws_s3.fetch(document.storage_key)
+    except aws_s3.FileTooLarge as exc:
         raise ServiceError(BAD_FILE, 400, code="invalid_file") from exc
-    except storage.StorageUnavailable as exc:
+    except aws_s3.StorageUnavailable as exc:
         raise ServiceError(UNAVAILABLE, 503) from exc
     if data is None:
         raise ServiceError("Your ID photo didn't arrive. Please upload it again.", 404, code="upload_missing")
@@ -364,13 +365,13 @@ def release_id_images(user):
         try:
             if settings.ID_IMAGE_RETENTION_DAYS > 0:
                 kept = f"users/{user.pk}/id/{document.storage_key.rsplit('/', 1)[-1]}"
-                storage.move(document.storage_key, kept)
+                aws_s3.move(document.storage_key, kept)
                 document.storage_key = kept
             else:
-                storage.delete(document.storage_key)
+                aws_s3.delete(document.storage_key)
                 document.image_deleted_at = timezone.now()
             document.save(update_fields=["storage_key", "image_deleted_at"])
-        except storage.StorageUnavailable:
+        except aws_s3.StorageUnavailable:
             log.error("Could not release ID image %s; the bucket's lifecycle rule will remove it.", document.storage_key)
 
 

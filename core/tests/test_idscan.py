@@ -1,6 +1,6 @@
 """
 Run with:  python manage.py test core.tests_idscan
-The services on their own: storage, file reading, OCR preprocessing, field mapping, liveness.
+The services on their own: aws_s3, file reading, OCR preprocessing, field mapping, liveness.
 Tests that need the real model files are skipped when they have not been downloaded.
 """
 import base64
@@ -22,7 +22,8 @@ from django.core.management import call_command
 from django.test import SimpleTestCase, override_settings
 from PIL import Image, ImageDraw
 
-from core.idscan import faces, liveness, mapping, preprocess, storage
+from core.idscan import faces, liveness, mapping, preprocess
+from core.integrations import aws_s3
 from core.tests.testing import FAKE_ENGINES, FakeOCR, lines, picture
 
 TEMPLATE = settings.ID_TEMPLATES["batstateu"]
@@ -43,13 +44,13 @@ class StorageTests(SimpleTestCase):
                                config=Config(signature_version="s3v4"))
         self.stub = Stubber(self.s3)
         self.stub.activate()
-        patcher = patch.object(storage, "_client", return_value=self.s3)
+        patcher = patch.object(aws_s3, "_client", return_value=self.s3)
         patcher.start()
         self.addCleanup(patcher.stop)
         self.addCleanup(self.stub.assert_no_pending_responses)
 
     def test_upload_policy_fixes_key_type_and_size(self):
-        upload = storage.presigned_upload("pending/d1/id/front-1.jpg", "image/jpeg")
+        upload = aws_s3.presigned_upload("pending/d1/id/front-1.jpg", "image/jpeg")
         conditions = json.loads(base64.b64decode(upload["fields"]["policy"]))["conditions"]
         self.assertIn({"key": "pending/d1/id/front-1.jpg"}, conditions)
         self.assertIn({"bucket": "id-bucket"}, conditions)
@@ -63,25 +64,25 @@ class StorageTests(SimpleTestCase):
         body = b"file bytes"
         self.stub.add_response("get_object", {"Body": StreamingBody(io.BytesIO(body), len(body)), "ContentLength": len(body)},
                                {"Bucket": "id-bucket", "Key": "k"})
-        self.assertEqual(storage.fetch("k"), body)
+        self.assertEqual(aws_s3.fetch("k"), body)
         self.stub.add_client_error("get_object", "NoSuchKey")
-        self.assertIsNone(storage.fetch("missing"))
+        self.assertIsNone(aws_s3.fetch("missing"))
         self.stub.add_response("get_object", {"Body": StreamingBody(io.BytesIO(b""), 0), "ContentLength": settings.ID_UPLOAD_MAX_BYTES + 1})
-        with self.assertRaises(storage.FileTooLarge):
-            storage.fetch("huge")
+        with self.assertRaises(aws_s3.FileTooLarge):
+            aws_s3.fetch("huge")
 
     def test_delete_move_and_failures(self):
         self.stub.add_response("delete_object", {}, {"Bucket": "id-bucket", "Key": "k"})
-        storage.delete("k")
+        aws_s3.delete("k")
         self.stub.add_response("copy_object", {}, {"Bucket": "id-bucket", "Key": "new", "CopySource": {"Bucket": "id-bucket", "Key": "old"}})
         self.stub.add_response("delete_object", {}, {"Bucket": "id-bucket", "Key": "old"})
-        storage.move("old", "new")
+        aws_s3.move("old", "new")
         self.stub.add_client_error("delete_object", "AccessDenied")
-        with self.assertLogs("core.idscan.storage", "ERROR"), self.assertRaises(storage.StorageUnavailable):
-            storage.delete("k")
+        with self.assertLogs("core.integrations.aws_s3", "ERROR"), self.assertRaises(aws_s3.StorageUnavailable):
+            aws_s3.delete("k")
 
     def test_real_keys_are_never_sent_to_the_local_emulator(self):
-        local = storage._make_client("http://127.0.0.1:9000", "ap-southeast-1")
+        local = aws_s3._make_client("http://127.0.0.1:9000", "ap-southeast-1")
         self.assertEqual(local._request_signer._credentials.access_key, "local")
 
 

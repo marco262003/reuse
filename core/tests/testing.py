@@ -1,5 +1,5 @@
 """
-Stand-ins for storage, OCR and the face engine, so the tests run without models or a network.
+Stand-ins for aws_s3, OCR and the face engine, so the tests run without models or a network.
 
 Test pictures are flat colours that the fake face engine "reads":
 red = how many faces, green = how far the head is turned, blue = whose face it is.
@@ -12,7 +12,8 @@ from unittest.mock import patch
 import numpy as np
 from PIL import Image
 
-from core.idscan import faces, storage
+from core.idscan import faces
+from core.integrations import aws_s3
 from core.idscan.ocr import Line
 
 ANA, BEN = 10, 20  # two different people
@@ -91,13 +92,13 @@ def fake_storage():
     files = {}
 
     def presigned_upload(key, content_type):
-        return {"url": "https://storage.test/bucket", "fields": {"key": key, "Content-Type": content_type}, "expires_in": 300}
+        return {"url": "https://aws_s3.test/bucket", "fields": {"key": key, "Content-Type": content_type}, "expires_in": 300}
 
     def move(key, new_key):
         files[new_key] = files.pop(key)
 
     with patch.multiple(
-        storage, is_configured=lambda: True, presigned_upload=presigned_upload,
+        aws_s3, is_configured=lambda: True, presigned_upload=presigned_upload,
         fetch=lambda key: files.get(key), delete=lambda key: files.pop(key, None), move=move,
     ):
         yield files

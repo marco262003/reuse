@@ -16,7 +16,8 @@ from django.utils import timezone
 from PIL import Image
 
 from core import registration, registration_fields as rf
-from core.idscan import faces, mapping, storage
+from core.idscan import faces, mapping
+from core.integrations import aws_s3
 from core.models import (
     IDDocument, RegistrationDraft, User, VerificationKind as Kind, VerificationOutcome as Outcome, VerificationRecord,
 )
@@ -247,11 +248,11 @@ class UploadTests(RegistrationCase):
         self.assertEqual(self.extract(other).status_code, 429)
 
     def test_storage_not_set_up_or_down(self):
-        with patch.object(storage, "is_configured", return_value=False):
+        with patch.object(aws_s3, "is_configured", return_value=False):
             res = post(self.client, "/api/registration/upload-id/", {"side": "front", "content_type": "image/png", "size": 10})
             self.assertEqual(res.status_code, 503)
         self.upload()
-        with patch.object(storage, "fetch", side_effect=storage.StorageUnavailable("down")):
+        with patch.object(aws_s3, "fetch", side_effect=aws_s3.StorageUnavailable("down")):
             self.assertEqual(self.extract().status_code, 503)
 
 
@@ -379,7 +380,7 @@ class RegisterTests(RegistrationCase):
 
     def test_cleanup_failure_does_not_undo_the_registration(self):
         self.read_id()
-        with patch.object(storage, "delete", side_effect=storage.StorageUnavailable("down")):
+        with patch.object(aws_s3, "delete", side_effect=aws_s3.StorageUnavailable("down")):
             self.assertEqual(self.register().status_code, 201)
         self.assertIsNone(IDDocument.objects.get().image_deleted_at)
 

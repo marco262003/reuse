@@ -48,10 +48,10 @@ def _make_client(endpoint_url, region):
 
 def _client():
     if settings.LOCAL_STORAGE_AUTOSTART and settings.S3_ENDPOINT_URL == settings.LOCAL_STORAGE_URL:
-        from . import local_storage
+        from . import aws_s3_local
 
         try:
-            local_storage.ensure_running()
+            aws_s3_local.ensure_running()
         except Exception as exc:  # noqa: BLE001 - port taken, package missing, emulator error
             log.exception("Local ID storage could not start")
             raise StorageUnavailable(str(exc)) from exc

@@ -27,7 +27,7 @@ from .idscan.faces import FaceEngineUnavailable
 from .models import Notification, PasswordResetCode, User
 from .security import invalidate_user_sessions
 from .services import ServiceError, audit
-from .sms import SMSNotConfigured, send_sms
+from .integrations.sms_textbee import SMSNotConfigured, send_sms
 
 log = logging.getLogger(__name__)
 

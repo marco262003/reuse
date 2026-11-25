@@ -31,7 +31,7 @@ AWS_REGION = os.environ.get("AWS_REGION", "ap-southeast-1")
 LOCAL_STORAGE_URL = "http://127.0.0.1:9000"
 if _DEBUG and not ID_BUCKET:
     # Development default: an in-memory stand-in that `runserver` starts by itself the first
-    # time an ID is uploaded (core/idscan/local_storage.py). No second command is needed.
+    # time an ID is uploaded (core/integrations/aws_s3_local.py). No second command is needed.
     ID_BUCKET, S3_ENDPOINT_URL = "reuse-id-uploads", LOCAL_STORAGE_URL
 LOCAL_STORAGE_AUTOSTART = _DEBUG and "test" not in sys.argv
 

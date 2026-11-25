@@ -225,9 +225,9 @@ DEFAULT_FROM_EMAIL = os.environ.get(
 )
 
 if os.environ.get("EMAILJS_SERVICE_ID"):
-    # EmailJS over HTTPS: sends with the email account connected in EmailJS (core/emailjs_backend.py).
+    # EmailJS over HTTPS: sends with the email account connected in EmailJS (core/integrations/email_emailjs.py).
     # Its template must use {{to_email}}, {{subject}} and {{message}}; see README.
-    EMAIL_BACKEND = "core.emailjs_backend.EmailJSBackend"
+    EMAIL_BACKEND = "core.integrations.email_emailjs.EmailJSBackend"
     EMAILJS_SERVICE_ID = os.environ["EMAILJS_SERVICE_ID"]
     EMAILJS_TEMPLATE_ID = os.environ.get("EMAILJS_TEMPLATE_ID", "")
     EMAILJS_PUBLIC_KEY = os.environ.get("EMAILJS_PUBLIC_KEY", "")
