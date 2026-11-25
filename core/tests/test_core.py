@@ -71,7 +71,7 @@ class LoginPasswordTests(TestCase):
 
     def test_email_verification_link(self):
         user = make_user(verified=False)
-        from core.api_auth import make_verify_token
+        from core.api.auth import make_verify_token
         res = self.client.get(f"/verify-email/{make_verify_token(user)}/")
         self.assertEqual(res.status_code, 302)
         user.refresh_from_db()
@@ -158,7 +158,7 @@ class PasswordResetTests(TestCase):
 
     def test_a_failed_sms_answers_like_an_unregistered_number(self):
         unknown = post(self.client, "/api/auth/reset/send-code/", {"identifier": "+639179999999"})
-        with patch("core.api_auth.send_sms", side_effect=RuntimeError("SMS service down")):
+        with patch("core.api.auth.send_sms", side_effect=RuntimeError("SMS service down")):
             known = post(self.client, "/api/auth/reset/send-code/", {"identifier": self.user.mobile})
         self.assertEqual((known.status_code, known.json()), (unknown.status_code, unknown.json()))
         self.assertFalse(PasswordResetCode.objects.exists())  # nothing was sent, so they may ask again at once

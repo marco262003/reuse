@@ -17,7 +17,7 @@ from django.utils import timezone
 from PIL import Image
 
 from core.logic import face_login
-from core.api_auth import FACE_MESSAGES
+from core.api.auth import FACE_MESSAGES
 from core.models import (
     Notification, NotificationType, PasswordResetCode, User, VerificationKind as Kind,
     VerificationOutcome as Outcome, VerificationRecord,

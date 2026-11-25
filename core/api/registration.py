@@ -1,9 +1,9 @@
 """ID upload and reading endpoints for a sign-up in progress (or an account adding its ID)."""
 from django.conf import settings
 
-from .logic import face_login, registration, registration_fields as rf
-from .api import api_view, fail, ok
-from .logic.borrowing import ServiceError
+from ..logic import face_login, registration, registration_fields as rf
+from .responses import api_view, fail, ok
+from ..logic.borrowing import ServiceError
 
 
 def service_fail(exc):

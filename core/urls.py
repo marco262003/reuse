@@ -1,7 +1,8 @@
 from django.urls import path
 from django.views.generic import RedirectView
 
-from . import api_auth, api_data, api_registration, views_pages as pages, views_admin as staff_pages
+from .api import auth as api_auth, data as api_data, registration as api_registration
+from .pages import staff as staff_pages, user as pages
 
 urlpatterns = [
     # --- Pages -------------------------------------------------------------

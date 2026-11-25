@@ -4,7 +4,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.utils import timezone
 
-from .models import BorrowingStatus, NotificationType, RequestStatus
+from ..models import BorrowingStatus, NotificationType, RequestStatus
 
 
 def iso(value):

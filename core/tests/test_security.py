@@ -16,7 +16,7 @@ from django.utils import timezone
 
 from core.idscan import faces
 from core.models import Borrowing, BorrowRequest, Item, RegistrationDraft, User
-from core.serializers import borrowing_dict
+from core.api.serializers import borrowing_dict
 from core.tests.testing import BEN, FakeOCR, fake_storage, lines, picture
 from core.tests.test_face_login import PASSWORD, FaceLoginCase, post
 
