@@ -17,7 +17,7 @@ from ..models import (
     Borrowing, BorrowingStatus, BorrowRequest, Category, Condition, Item, RequestStatus, User, UserType,
 )
 from ..logic.borrowing import (
-    ServiceError, approve_request, audit, cancel_reservation_as_admin,
+    ServiceError, approve_request, archive_item, audit, cancel_reservation_as_admin,
     confirm_pickup, confirm_return, reject_request,
 )
 
@@ -86,7 +86,8 @@ def analytics_page(request):
 def items(request):
     q = request.GET.get("q", "").strip()
     status = request.GET.get("status", "all")
-    qs = Item.objects.all().order_by("name")
+    open_now = Q(requests__status__in=[RequestStatus.PENDING, RequestStatus.APPROVED])
+    qs = Item.objects.annotate(open_requests=Count("requests", filter=open_now)).order_by("name")
     if q:
         qs = qs.filter(name__icontains=q)
     if status == "active": qs = qs.filter(is_active=True)
@@ -159,10 +160,16 @@ def item_save(request):
 def item_toggle(request, item_id):
     if request.method == "POST":
         item = get_object_or_404(Item, pk=item_id)
-        item.is_active = not item.is_active
-        item.save(update_fields=["is_active"])
-        audit(request.user, "item_activated" if item.is_active else "item_archived", item)
-        messages.success(request, f"{item.name} {'activated' if item.is_active else 'archived'}.")
+        if item.is_active:
+            declined, canceled = archive_item(item.pk, request.user)
+            closed = (f" {declined} pending request(s) declined and {canceled} reservation(s) canceled. "
+                      "The borrowers were notified.") if declined or canceled else ""
+            messages.success(request, f"{item.name} archived.{closed}")
+        else:
+            item.is_active = True
+            item.save(update_fields=["is_active"])
+            audit(request.user, "item_activated", item)
+            messages.success(request, f"{item.name} activated.")
     return _back(request, "staff_items")
 
 

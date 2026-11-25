@@ -49,8 +49,8 @@ def audit(actor, action, target, details=None):
 # Availability notifications
 # ---------------------------------------------------------------------------
 def item_stock_changed(item, was_available_qty):
-    """Call after any change to an item's quantities."""
-    if was_available_qty == 0 and item.available_qty > 0:
+    """Call after any change to an item's quantities. An archived item is never announced as available."""
+    if item.is_active and was_available_qty == 0 and item.available_qty > 0:
         notify_subscribers(item)
 
 
@@ -296,6 +296,39 @@ def cancel_reservation_as_admin(request_pk, actor):
             raise ServiceError(f"{req.request_id} has no active reservation.", status=409)
         _release_reservation(req, actor=actor)
     return req
+
+
+NO_LONGER_OFFERED = "This item is no longer offered"
+
+
+def archive_item(item_pk, actor):
+    """
+    Archive an item and close its open requests: pending ones are declined, reservations canceled,
+    and each borrower is told. Units already out on loan are untouched. Returns (declined, canceled).
+    """
+    with transaction.atomic():
+        item = Item.objects.select_for_update().get(pk=item_pk)
+        item.is_active = False
+        item.save(update_fields=["is_active"])  # first, so releasing reservations never announces the item as available
+        open_requests = BorrowRequest.objects.select_for_update().filter(item=item)
+        declined = canceled = 0
+        for req in open_requests.filter(status=RequestStatus.PENDING):
+            req.status, req.rejection_reason = RequestStatus.REJECTED, NO_LONGER_OFFERED
+            req.save()
+            audit(actor, "request_declined_item_archived", req)
+            create_notification(
+                req.user, NotificationType.REQUEST_REJECTED,
+                f"Your request for {item.name} has been declined. Reason: {NO_LONGER_OFFERED}.", request=req,
+            )
+            declined += 1
+        for req in open_requests.filter(status=RequestStatus.APPROVED):
+            _release_reservation(
+                req, actor, action="reservation_canceled_item_archived",
+                message=f"Your reservation for {item.name} has been canceled because the item is no longer offered.",
+            )
+            canceled += 1
+        audit(actor, "item_archived", item)
+    return declined, canceled
 
 
 def confirm_pickup(request_pk, actor):

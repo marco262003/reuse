@@ -39,7 +39,7 @@
       <td class="num">{{ i.total_qty }}</td><td class="num">{{ i.available_qty }}</td><td class="num">{{ i.reserved_qty }}</td><td class="num">{{ i.borrowed_qty }}</td><td class="num">{{ i.repair_qty }}</td>
       <td>{{ i.get_condition_display }}</td>
       <td><span class="status {% if not i.is_active %}archived{% endif %}">{% if i.is_active %}Active{% else %}Archived{% endif %}</span></td>
-      <td><div class="rowactions"><a class="btn secondary btn-sm" href="{% querystring edit=i.pk %}#resource-form">Edit</a><form method="post" action="{% url 'staff_item_toggle' i.pk %}?{{ request.GET.urlencode }}">{% csrf_token %}<button class="btn secondary btn-sm" type="submit">{% if i.is_active %}Archive{% else %}Activate{% endif %}</button></form></div></td>
+      <td><div class="rowactions"><a class="btn secondary btn-sm" href="{% querystring edit=i.pk %}#resource-form">Edit</a><form method="post" action="{% url 'staff_item_toggle' i.pk %}?{{ request.GET.urlencode }}">{% csrf_token %}<button class="btn secondary btn-sm" type="submit"{% if i.is_active and i.open_requests %} onclick="return confirm('Archiving {{ i.name|escapejs }} will cancel {{ i.open_requests }} open request{{ i.open_requests|pluralize }} and notify the borrowers. Continue?')"{% endif %}>{% if i.is_active %}Archive{% else %}Activate{% endif %}</button></form></div></td>
     </tr>{% empty %}<tr><td colspan="10" class="empty">No items match your search.</td></tr>{% endfor %}</tbody>
   </table>
 </div>

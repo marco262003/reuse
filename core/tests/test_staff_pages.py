@@ -5,8 +5,10 @@ from django.test import TestCase
 from django.utils import timezone
 
 from core.logic import alerts
-from core.logic.borrowing import approve_request, confirm_pickup
-from core.models import AuditLog, Borrowing, BorrowingStatus, BorrowRequest, Category, Item, User
+from core.logic.borrowing import approve_request, confirm_pickup, confirm_return
+from core.models import (
+    AuditLog, Borrowing, BorrowingStatus, BorrowRequest, Category, Item, ItemSubscription, Notification, NotificationType, User,
+)
 
 STAFF_PAGES = ["/admin-dashboard/", "/admin-dashboard/analytics/", "/admin-dashboard/items/",
                "/admin-dashboard/requests/", "/admin-dashboard/borrowings/", "/admin-dashboard/returns/",
@@ -182,3 +184,45 @@ class BorrowingPagesTests(StaffCase):
         make_borrowing(self.juan, self.item, due_in=timedelta(days=1))
         self.assertContains(self.client.get("/admin-dashboard/borrowings/"),
                             "return confirm('Confirm the return of 1 × Projector from Juan Cruz?')")
+
+
+class ArchiveTests(StaffCase):
+    def test_archiving_closes_open_requests_and_tells_each_borrower(self):
+        pending = make_request(self.juan, self.item)
+        own = make_request(self.boss, self.item)
+        held = make_request(self.juan, self.item, status="approved", by=self.boss)
+        out = make_request(self.juan, self.item, status="picked_up", by=self.boss).borrowing
+        res = self.client.post(f"/admin-dashboard/items/{self.item.pk}/toggle/", follow=True)
+        self.assertIn("Projector archived. 2 pending request(s) declined and 1 reservation(s) canceled. "
+                      "The borrowers were notified.", messages_of(res))
+        for req in (pending, own, held):
+            req.refresh_from_db()
+        self.assertEqual((pending.status, pending.rejection_reason, own.status, held.status),
+                         ("rejected", "This item is no longer offered", "rejected", "canceled"))
+        self.assertEqual(Notification.objects.get(request=pending).message,
+                         "Your request for Projector has been declined. Reason: This item is no longer offered.")
+        self.assertEqual(Notification.objects.get(request=held, type=NotificationType.RESERVATION_CANCELED).message,
+                         "Your reservation for Projector has been canceled because the item is no longer offered.")
+        item = Item.objects.get(pk=self.item.pk)
+        self.assertEqual((item.is_active, item.reserved_qty, item.borrowed_qty), (False, 0, 1))
+        self.assertEqual(confirm_return(out.pk, self.boss).status, "returned")  # units on loan still come back
+
+    def test_archiving_does_not_tell_subscribers_the_item_is_available(self):
+        Item.objects.filter(pk=self.item.pk).update(total_qty=1)
+        make_request(self.juan, self.item, status="approved", by=self.boss)
+        ItemSubscription.objects.create(user=self.boss, item=self.item)
+        self.client.post(f"/admin-dashboard/items/{self.item.pk}/toggle/")
+        self.assertFalse(Notification.objects.filter(type=NotificationType.ITEM_AVAILABLE).exists())
+
+    def test_archive_asks_first_only_when_requests_are_open(self):
+        Item.objects.create(name="Speaker", category=Category.AV, total_qty=1)
+        make_request(self.juan, self.item)
+        html = self.client.get("/admin-dashboard/items/").content.decode()
+        self.assertIn("return confirm('Archiving Projector will cancel 1 open request and notify the borrowers. Continue?')", html)
+        self.assertEqual(html.count("will cancel"), 1)
+
+    def test_archive_confirmation_survives_quotes_in_the_item_name(self):
+        Item.objects.filter(pk=self.item.pk).update(name='Teacher\'s "Big" Projector')
+        make_request(self.juan, self.item)
+        self.assertContains(self.client.get("/admin-dashboard/items/"),
+                            "Archiving Teacher\\u0027s \\u0022Big\\u0022 Projector will cancel 1 open request")
