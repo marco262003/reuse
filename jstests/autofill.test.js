@@ -1,7 +1,7 @@
 // Run with:  node --test jstests/
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { plan, apply, origin, readValue } = require("../static/js/autofill.js");
+const { plan, apply, origin, readValue } = require("../static/js/auth/autofill.js");
 
 const schema = [
   { name: "last_name", source: "id" }, { name: "first_name", source: "id" }, { name: "middle_name", source: "id" },

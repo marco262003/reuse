@@ -1,7 +1,7 @@
 // Run with:  node --test jstests/
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { list, label } = require("../static/js/slots.js");
+const { list, label } = require("../static/js/shared/slots.js");
 
 const rules = { opens: "07:00", closes: "17:00", min_hours: 3 };
 const at = (text) => new Date(text);

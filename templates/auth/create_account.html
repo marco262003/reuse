@@ -59,7 +59,7 @@
 {{ upload_limits|json_script:"upload-limits" }}
 {% endblock %}
 {% block scripts %}
-<script src="{% static 'js/autofill.js' %}"></script>
-<script src="{% static 'js/id_upload.js' %}"></script>
-<script src="{% static 'js/register.js' %}"></script>
+<script src="{% static 'js/auth/autofill.js' %}"></script>
+<script src="{% static 'js/auth/id_upload.js' %}"></script>
+<script src="{% static 'js/auth/register.js' %}"></script>
 {% endblock %}

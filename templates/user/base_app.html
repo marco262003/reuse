@@ -78,11 +78,11 @@
     REUSE.placeholder = "{% static 'img/placeholder.svg' %}";
     REUSE.requireAuth = true;
   </script>
-  <script src="{% static 'js/shell.js' %}"></script>
-  <script src="{% static 'js/api.js' %}"></script>
-  <script src="{% static 'js/common.js' %}"></script>
-  <script src="{% static 'js/slots.js' %}"></script>
-  <script src="{% static 'js/items-ui.js' %}"></script>
+  <script src="{% static 'js/shared/shell.js' %}"></script>
+  <script src="{% static 'js/shared/api.js' %}"></script>
+  <script src="{% static 'js/shared/common.js' %}"></script>
+  <script src="{% static 'js/shared/slots.js' %}"></script>
+  <script src="{% static 'js/shared/items-ui.js' %}"></script>
   {% block scripts %}{% endblock %}
 </body>
 {% endwith %}

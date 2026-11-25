@@ -64,7 +64,7 @@
 {{ upload_limits|json_script:"upload-limits" }}
 {% endblock %}
 {% block scripts %}
-<script src="{% static 'js/id_upload.js' %}"></script>
-<script src="{% static 'js/face_scan.js' %}"></script>
-<script src="{% static 'js/login.js' %}"></script>
+<script src="{% static 'js/auth/id_upload.js' %}"></script>
+<script src="{% static 'js/auth/face_scan.js' %}"></script>
+<script src="{% static 'js/auth/login.js' %}"></script>
 {% endblock %}
