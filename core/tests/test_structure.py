@@ -19,7 +19,7 @@ import reuse_project
 from core.models import User
 
 ROOT = Path(settings.BASE_DIR)
-SETTINGS_FILES = [ROOT / "reuse_project" / "settings.py", ROOT / "core" / "registration_config.py"]
+SETTINGS_FILES = [ROOT / "reuse_project" / "settings.py", ROOT / "reuse_project" / "registration_config.py"]
 DOTTED = re.compile(r"""["']((?:core|reuse_project)\.[A-Za-z_][\w.]*)["']""")
 PASSWORD = "Strong@123"
 

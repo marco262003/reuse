@@ -256,7 +256,7 @@ TEXTBEE_BASE_URL = os.environ.get("TEXTBEE_BASE_URL", "https://api.textbee.dev/a
 # --- ID-first registration and face login ------------------------------------------
 # Every tunable value (thresholds, retries, file limits, session lengths, ID templates)
 # lives in registration_config.py.
-from core.registration_config import *  # noqa: E402,F401,F403
+from reuse_project.registration_config import *  # noqa: E402,F401,F403
 
 
 # --- REUSE business rules -----------------------------------------------------
