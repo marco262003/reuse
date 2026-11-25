@@ -5,22 +5,22 @@
 {% block page_sub %}Manage listings, categories, stock, and availability.{% endblock %}
 {% block page_actions %}<a class="btn" href="#resource-form" data-open-details>+ Add New Resource</a>{% endblock %}
 {% block content %}
-<details class="formtoggle" id="resource-form" {% if edit_item %}open{% endif %}>
+<details class="formtoggle" id="resource-form" {% if edit_item or form_open %}open{% endif %}>
   <summary>{% if edit_item %}Editing {{ edit_item.name }}{% else %}Add New Resource{% endif %}</summary>
   <div class="formcard">
-    <form method="post" enctype="multipart/form-data" action="{% url 'staff_item_save' %}">{% csrf_token %}
+    <form method="post" enctype="multipart/form-data" action="{% url 'staff_item_save' %}?{{ request.GET.urlencode }}">{% csrf_token %}
       <input type="hidden" name="item_id" value="{{ edit_item.pk|default:'' }}">
       <div class="fields">
-        <label class="field">Item name<input name="name" required maxlength="150" value="{{ edit_item.name|default:'' }}" placeholder="Resource name"></label>
-        <label class="field">Category<select name="category" required>{% for val,label in categories %}<option value="{{ val }}" {% if edit_item.category == val %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
-        <label class="field">Total quantity<input name="total_qty" type="number" min="1" required value="{{ edit_item.total_qty|default:1 }}"></label>
-        <label class="field">Units under repair<input name="repair_qty" type="number" min="0" required value="{{ edit_item.repair_qty|default:0 }}"></label>
-        <label class="field">Condition<select name="condition">{% for val,label in conditions %}<option value="{{ val }}" {% if edit_item.condition == val %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
-        <label class="field">Or image URL (optional)<input name="image_url" type="url" value="{{ edit_item.image_url|default:'' }}" placeholder="https://"></label>
+        <label class="field">Item name<input name="name" required maxlength="150" value="{{ form.name|default:'' }}" placeholder="Resource name"></label>
+        <label class="field">Category<select name="category" required>{% for val,label in categories %}<option value="{{ val }}" {% if form.category == val %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+        <label class="field">Total quantity<input name="total_qty" type="number" min="1" required value="{{ form.total_qty }}"></label>
+        <label class="field">Units under repair<input name="repair_qty" type="number" min="0" required value="{{ form.repair_qty }}"></label>
+        <label class="field">Condition<select name="condition">{% for val,label in conditions %}<option value="{{ val }}" {% if form.condition == val %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+        <label class="field">Or image URL (optional)<input name="image_url" type="url" value="{{ form.image_url|default:'' }}" placeholder="https://"></label>
         <label class="field full">Upload item photo (JPG, PNG, WEBP; max 5 MB)<input name="image" type="file" accept="image/jpeg,image/png,image/webp">{% if edit_item.image %}<span class="field-hint">Current photo: <a href="{{ edit_item.image.url }}" target="_blank" rel="noopener">View uploaded image</a></span>{% endif %}</label>
-        <label class="field full">Description<textarea name="description" rows="3" placeholder="Resource description">{{ edit_item.description|default:'' }}</textarea></label>
+        <label class="field full">Description<textarea name="description" rows="3" placeholder="Resource description">{{ form.description|default:'' }}</textarea></label>
       </div>
-      <div class="formactions"><button class="btn" type="submit">Save Resource</button>{% if edit_item %}<a class="btn secondary" href="{% url 'staff_items' %}">Cancel Edit</a>{% endif %}</div>
+      <div class="formactions"><button class="btn" type="submit">Save Resource</button>{% if edit_item %}<a class="btn secondary" href="{% querystring edit=None %}">Cancel Edit</a>{% endif %}</div>
     </form>
   </div>
 </details>

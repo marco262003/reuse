@@ -1,9 +1,11 @@
 """Custom staff-facing REUSE administration pages."""
+import logging
 from datetime import timedelta
 
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Case, Count, Q, Sum, When
@@ -20,6 +22,8 @@ from ..logic.borrowing import (
     ServiceError, approve_request, archive_item, audit, cancel_reservation_as_admin,
     confirm_pickup, confirm_return, reject_request,
 )
+
+log = logging.getLogger(__name__)
 
 
 def _ctx(request, title, **extra):
@@ -82,8 +86,23 @@ def analytics_page(request):
     ))
 
 
+ITEM_FIELDS = ("name", "category", "total_qty", "repair_qty", "condition", "image_url", "description")
+
+
+def _whole(value, label):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{label} must be a whole number.") from None
+
+
 @staff_member_required(login_url="login")
 def items(request):
+    return _items_page(request)
+
+
+def _items_page(request, form=None, form_open=False):
+    """The Manage Resources page; after a failed save, `form` holds what was typed."""
     q = request.GET.get("q", "").strip()
     status = request.GET.get("status", "all")
     open_now = Q(requests__status__in=[RequestStatus.PENDING, RequestStatus.APPROVED])
@@ -94,7 +113,13 @@ def items(request):
     elif status == "archived": qs = qs.filter(is_active=False)
     elif status == "repair": qs = qs.filter(repair_qty__gt=0)
     page = _page(request, qs)
-    return render(request, "admin/items.html", _ctx(request, "Manage Items", items=page, page_obj=page, q=q, status=status, categories=Category.choices, conditions=Condition.choices, edit_item=Item.objects.filter(pk=request.GET.get("edit", "")).first() if request.GET.get("edit", "").isdigit() else None))
+    edit_item = Item.objects.filter(pk=request.GET["edit"]).first() if request.GET.get("edit", "").isdigit() else None
+    if form is None:
+        form = {f: getattr(edit_item, f) for f in ITEM_FIELDS} if edit_item else {"total_qty": 1, "repair_qty": 0, "condition": Condition.GOOD}
+    return render(request, "admin/items.html", _ctx(
+        request, "Manage Items", items=page, page_obj=page, q=q, status=status, categories=Category.choices,
+        conditions=Condition.choices, edit_item=edit_item, form=form, form_open=form_open,
+    ))
 
 
 @staff_member_required(login_url="login")
@@ -109,8 +134,8 @@ def item_save(request):
             name = request.POST.get("name", "").strip()
             category = request.POST.get("category", "")
             condition = request.POST.get("condition", Condition.GOOD)
-            total = int(request.POST.get("total_qty", "1"))
-            repair = int(request.POST.get("repair_qty", str(item.repair_qty or 0)))
+            total = _whole(request.POST.get("total_qty"), "Total quantity")
+            repair = _whole(request.POST.get("repair_qty", item.repair_qty or 0), "Units under repair")
             description = request.POST.get("description", "").strip()
             image_url = request.POST.get("image_url", "").strip()
             uploaded_image = request.FILES.get("image")
@@ -146,14 +171,23 @@ def item_save(request):
             from ..logic.borrowing import item_stock_changed
             item_stock_changed(item, was_available)
             audit(request.user, "item_created" if not item_id else "item_updated", item)
-        messages.success(request, f"{item.name} saved successfully.")
     except Http404:
         raise
     except (ValueError, TypeError) as exc:
-        messages.error(request, str(exc))
-    except Exception as exc:
-        messages.error(request, f"Could not save item: {exc}")
-    return redirect("staff_items")
+        problem = str(exc)
+    except ValidationError as exc:
+        problem = " ".join(exc.messages)
+    except Exception:
+        log.exception("Could not save item")
+        problem = "Could not save the item. Please try again."
+    else:
+        messages.success(request, f"{item.name} saved successfully.")
+        params = request.GET.copy()
+        params.pop("edit", None)
+        url = reverse("staff_items")
+        return redirect(f"{url}?{params.urlencode()}" if params else url)
+    messages.error(request, problem)
+    return _items_page(request, form=request.POST, form_open=True)
 
 
 @staff_member_required(login_url="login")

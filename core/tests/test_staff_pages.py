@@ -226,3 +226,31 @@ class ArchiveTests(StaffCase):
         make_request(self.juan, self.item)
         self.assertContains(self.client.get("/admin-dashboard/items/"),
                             "Archiving Teacher\\u0027s \\u0022Big\\u0022 Projector will cancel 1 open request")
+
+
+class ItemFormTests(StaffCase):
+    def form(self, **changes):
+        return {"item_id": self.item.pk, "name": "Projector", "category": "av", "condition": "good",
+                "total_qty": "3", "repair_qty": "0", "image_url": "", "description": "", **changes}
+
+    def test_failed_item_save_keeps_what_was_typed_and_stays_in_edit_mode(self):
+        res = self.client.post(f"/admin-dashboard/items/save/?edit={self.item.pk}&q=Proj&status=active",
+                               self.form(name="Projector HD", total_qty="0"))
+        self.assertEqual(res.status_code, 200)
+        self.assertIn("Total quantity must be at least 1.", messages_of(res))
+        self.assertContains(res, 'value="Projector HD"')
+        self.assertContains(res, "Editing Projector")
+        self.assertEqual(Item.objects.get(pk=self.item.pk).name, "Projector")
+
+    def test_item_errors_are_plain_english(self):
+        cases = {"total_qty": ("", "Total quantity must be a whole number."),
+                 "repair_qty": ("abc", "Units under repair must be a whole number."),
+                 "image_url": ("not a url", "Enter a valid URL.")}
+        for field, (value, expected) in cases.items():
+            with self.subTest(field=field):
+                shown = messages_of(self.client.post("/admin-dashboard/items/save/", self.form(**{field: value})))
+                self.assertEqual(shown, [expected])
+
+    def test_successful_edit_returns_to_the_filtered_list(self):
+        res = self.client.post(f"/admin-dashboard/items/save/?edit={self.item.pk}&q=Proj&status=active", self.form(name="Projector HD"))
+        self.assertRedirects(res, "/admin-dashboard/items/?q=Proj&status=active", fetch_redirect_response=False)
