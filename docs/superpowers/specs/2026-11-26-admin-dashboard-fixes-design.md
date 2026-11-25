@@ -91,11 +91,12 @@ NEW  Overdue       B00007 · Basketball ×1 · Ana Reyes       due Nov 25, 5 PM 
 - **Typed input survives a failed save.** Manage Resources and the user page re-render the form with what was typed,
   still in edit mode, instead of redirecting to an empty form. (Add User already does this.)
 - **Plain-English errors.** A blank or non-number quantity says "Total quantity must be a whole number." Model
-  validation errors are shown as "Image URL: Enter a valid URL.", never as a Python dict. The catch-all that shows
-  raw exception text is replaced by a generic message, with the details logged.
-- **Filters survive actions.** Every action form carries a hidden `next` with the current page, search and filter;
-  the view redirects there after the action, but only if `url_has_allowed_host_and_scheme` accepts it (else its
-  usual page). Applies to archive/activate, request actions, confirm return, user activate/deactivate.
+  validation errors are shown as their plain message ("Enter a valid URL."), never as a Python dict. The catch-all
+  that shows raw exception text is replaced by a generic message, with the details logged.
+- **Filters survive actions.** Every action form posts to its URL with the current page's query string
+  (`?{{ request.GET.urlencode }}`), and the view redirects to its own fixed list page with that same query string.
+  Only a query string is carried, never a URL, so there is no redirect target to validate. Applies to
+  archive/activate, request actions, confirm return, user activate/deactivate, and saving an item.
 - **Specific success messages,** for example "R00001 approved. 1 × Projector is reserved for Juan Cruz.",
   "R00001 rejected.", "R00001 picked up. Borrowing B00004 started.", "R00001 reservation canceled."
 
