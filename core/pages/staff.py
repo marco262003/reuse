@@ -4,23 +4,21 @@ from datetime import timedelta
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.conf import settings
-from django.core.mail import send_mail
 from django.db import transaction
 from django.db.models import Case, Count, Q, Sum, When
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 
-from ..logic import analytics, face_login, names, registration, validators as v
+from ..logic import accounts, analytics, face_login
 from ..models import (
     AuditLog, Borrowing, BorrowingStatus, BorrowRequest, Category, Condition,
     Delivery, Item, Notification, RequestStatus, User, UserType,
 )
 from ..logic.borrowing import (
-    ServiceError, approve_request, audit, cancel_reservation_as_admin, close_open_requests,
+    ServiceError, approve_request, audit, cancel_reservation_as_admin,
     confirm_pickup, confirm_return, reject_request,
 )
-from ..logic.security import invalidate_user_sessions
 
 
 def _ctx(request, title, **extra):
@@ -243,16 +241,9 @@ def _name_matches(q, prefix=""):
     return match
 
 
-STAFF_ONLY_SUPERUSER = "Only a superuser can change a staff account."
-
-
 def _may_manage(request, user):
-    """
-    Staff accounts are changed only by a superuser. Otherwise one staff member could change
-    another's email, reset that password and take the account over, or lock them out.
-    """
-    if user.is_staff and not request.user.is_superuser:
-        messages.error(request, STAFF_ONLY_SUPERUSER)
+    if not accounts.may_manage(request.user, user):
+        messages.error(request, accounts.STAFF_ONLY_SUPERUSER)
         return False
     return True
 
@@ -266,50 +257,15 @@ def users(request):
     return render(request, "admin/users.html", _ctx(request, "User Management", users=qs, q=q, user_type=user_type, user_types=UserType.choices))
 
 
-def _read_user_form(request, user=None):
-    """Return (values, errors) using the same rules as self-registration."""
-    post = request.POST
-    values = {
-        "first_name": names.clean_name_part(post.get("first_name")),
-        "middle_name": names.clean_middle_initial(post.get("middle_name")),
-        "last_name": names.clean_name_part(post.get("last_name")),
-        "suffix": names.clean_suffix(post.get("suffix")),
-        "email": v.normalize_email(post.get("email")),
-        "mobile": v.normalize_mobile(post.get("mobile", "")),
-        "user_type": post.get("user_type", ""),
-    }
-    others = User.objects.exclude(pk=user.pk) if user else User.objects.all()
-    errors = []
-    for name, label, required in (("first_name", "First name", True), ("middle_name", "Middle initial", False), ("last_name", "Last name", True)):
-        if err := names.check_name_part(values[name], required): errors.append(f"{label}: {err}")
-    if err := names.check_suffix(values["suffix"]): errors.append(f"Suffix: {err}")
-    if err := v.check_email(values["email"]): errors.append(err)
-    elif others.filter(email__iexact=values["email"]).exists(): errors.append("This email is already registered.")
-    if not values["mobile"]: errors.append("Enter a valid Philippine mobile number (+63 9XX XXX XXXX).")
-    elif others.filter(mobile=values["mobile"]).exists(): errors.append("This mobile number is already registered.")
-    if values["user_type"] not in UserType.values: errors.append("Select Student, Faculty or Staff.")
-    return values, errors
-
-
 @staff_member_required(login_url="login")
 def user_new(request):
     if request.method == "POST":
-        values, errors = _read_user_form(request)
+        values, errors = accounts.read_user_form(request.POST)
         if not errors:
-            # No password yet: the person sets one with the reset code sent to this school email,
-            # and adds their school ID the first time they log in.
-            user = User.objects.create_user(password=None, is_email_verified=True, **values)
-            audit(request.user, "account_created", user)
-            try:
-                send_mail(
-                    "Your REUSE account",
-                    f"Hi {user.full_name},\n\nAn administrator created a REUSE account for you. "
-                    f"Set your password here using this email address:\n{settings.SITE_URL}/reset-password/\n\n"
-                    "Have your school ID ready the first time you log in.",
-                    settings.DEFAULT_FROM_EMAIL, [user.email],
-                )
+            user, emailed = accounts.create_account(values, request.user)
+            if emailed:
                 messages.success(request, f"{user.full_name} created. They were emailed how to set a password.")
-            except Exception:  # noqa: BLE001
+            else:
                 messages.warning(request, f"{user.full_name} created, but the email failed. Ask them to use Reset Password.")
             return redirect("staff_user_detail", user.pk)
         for error in errors: messages.error(request, error)
@@ -322,12 +278,10 @@ def user_detail(request, user_id):
     if request.method == "POST":
         if not _may_manage(request, user):
             return redirect("staff_user_detail", user.pk)
-        values, errors = _read_user_form(request, user)
+        values, errors = accounts.read_user_form(request.POST, user)
         for error in errors: messages.error(request, error)
         if not errors:
-            for field, value in values.items(): setattr(user, field, value)
-            user.save(update_fields=list(values))
-            audit(request.user, "account_updated", user)
+            accounts.update_account(user, values, request.user)
             messages.success(request, f"{user.full_name} saved.")
         return redirect("staff_user_detail", user.pk)
     return render(request, "admin/user_detail.html", _ctx(
@@ -341,21 +295,15 @@ def user_detail(request, user_id):
 def user_delete(request, user_id):
     if request.method != "POST": return redirect("staff_user_detail", user_id)
     user = get_object_or_404(User, pk=user_id, is_superuser=False)
-    if not _may_manage(request, user):
-        pass
-    elif user.pk == request.user.pk:
-        messages.error(request, "You cannot delete your own account here.")
-    elif user.requests.exists() or user.borrowings.exists():
-        # Borrowing records must survive, so these accounts can only be deactivated.
-        messages.error(request, "This account has borrowing history. Deactivate it instead.")
-    else:
+    if _may_manage(request, user):
         name = user.full_name
-        registration.discard_id_images(user)
-        if user.profile_image: user.profile_image.delete(save=False)
-        audit(request.user, "account_deleted", user)
-        user.delete()  # the face template and the verification log go with the account
-        messages.success(request, f"{name} deleted.")
-        return redirect("staff_users")
+        try:
+            accounts.delete_account(user, request.user)
+        except ServiceError as exc:
+            messages.error(request, exc.message)
+        else:
+            messages.success(request, f"{name} deleted.")
+            return redirect("staff_users")
     return redirect("staff_user_detail", user_id)
 
 
@@ -366,10 +314,7 @@ def user_face_reset(request, user_id):
         user = get_object_or_404(User, pk=user_id, is_superuser=False)
         if not _may_manage(request, user):
             return redirect("staff_user_detail", user_id)
-        registration.discard_id_images(user)
-        user.face_template, user.face_model, user.face_enrolled_at = None, "", None
-        user.save(update_fields=["face_template", "face_model", "face_enrolled_at"])
-        audit(request.user, "face_reset", user)
+        accounts.reset_face(user, request.user)
         messages.success(request, f"{user.full_name} will be asked for their school ID at their next login.")
     return redirect("staff_user_detail", user_id)
 
@@ -382,17 +327,15 @@ def user_toggle(request, user_id):
             pass
         elif user.pk == request.user.pk:
             messages.error(request, "You cannot deactivate your own account here.")
+        elif user.is_active:
+            canceled, released = accounts.deactivate_account(user, request.user)
+            closed = f" {canceled} pending request(s) canceled, {released} reservation(s) released." if canceled or released else ""
+            messages.success(request, f"{user.full_name} deactivated.{closed}")
         else:
-            user.is_active = not user.is_active
+            user.is_active = True
             user.save(update_fields=["is_active"])
-            audit(request.user, "account_activated" if user.is_active else "account_deactivated", user)
-            if user.is_active:
-                messages.success(request, f"{user.full_name} activated.")
-            else:
-                invalidate_user_sessions(user)
-                canceled, released = close_open_requests(user, request.user)
-                closed = f" {canceled} pending request(s) canceled, {released} reservation(s) released." if canceled or released else ""
-                messages.success(request, f"{user.full_name} deactivated.{closed}")
+            audit(request.user, "account_activated", user)
+            messages.success(request, f"{user.full_name} activated.")
     return redirect("staff_users")
 
 

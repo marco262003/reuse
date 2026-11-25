@@ -13,10 +13,11 @@ from django.db.models import F
 from django.utils import timezone
 
 from ..integrations.sms_textbee import SMSNotConfigured, send_sms
-from ..models import NotificationType, PasswordResetCode, User
-from . import validators as v
-from .borrowing import audit
+from ..models import NotificationType, PasswordResetCode, User, UserType
+from . import names, validators as v
+from .borrowing import ServiceError, audit, close_open_requests
 from .notifications import create_notification
+from .registration import discard_id_images
 from .security import invalidate_user_sessions
 
 log = logging.getLogger(__name__)
@@ -159,3 +160,96 @@ def change_password(user, password):
     user.set_password(password)
     user.save(update_fields=["password"])
     audit(user, "password_changed", user)
+
+
+# ---------------------------------------------------------------------------
+# What staff may do to an account
+# ---------------------------------------------------------------------------
+STAFF_ONLY_SUPERUSER = "Only a superuser can change a staff account."
+
+
+def may_manage(actor, user):
+    """
+    Staff accounts are changed only by a superuser. Otherwise one staff member could change
+    another's email, reset that password and take the account over, or lock them out.
+    """
+    return not (user.is_staff and not actor.is_superuser)
+
+
+def read_user_form(post, user=None):
+    """Return (values, errors) using the same rules as self-registration."""
+    values = {
+        "first_name": names.clean_name_part(post.get("first_name")),
+        "middle_name": names.clean_middle_initial(post.get("middle_name")),
+        "last_name": names.clean_name_part(post.get("last_name")),
+        "suffix": names.clean_suffix(post.get("suffix")),
+        "email": v.normalize_email(post.get("email")),
+        "mobile": v.normalize_mobile(post.get("mobile", "")),
+        "user_type": post.get("user_type", ""),
+    }
+    others = User.objects.exclude(pk=user.pk) if user else User.objects.all()
+    errors = []
+    for name, label, required in (("first_name", "First name", True), ("middle_name", "Middle initial", False), ("last_name", "Last name", True)):
+        if err := names.check_name_part(values[name], required): errors.append(f"{label}: {err}")
+    if err := names.check_suffix(values["suffix"]): errors.append(f"Suffix: {err}")
+    if err := v.check_email(values["email"]): errors.append(err)
+    elif others.filter(email__iexact=values["email"]).exists(): errors.append("This email is already registered.")
+    if not values["mobile"]: errors.append("Enter a valid Philippine mobile number (+63 9XX XXX XXXX).")
+    elif others.filter(mobile=values["mobile"]).exists(): errors.append("This mobile number is already registered.")
+    if values["user_type"] not in UserType.values: errors.append("Select Student, Faculty or Staff.")
+    return values, errors
+
+
+def create_account(values, by):
+    """Return (user, emailed). No password yet: the person sets one with a reset code sent to this
+    school email, and adds their school ID the first time they log in."""
+    user = User.objects.create_user(password=None, is_email_verified=True, **values)
+    audit(by, "account_created", user)
+    try:
+        send_mail(
+            "Your REUSE account",
+            f"Hi {user.full_name},\n\nAn administrator created a REUSE account for you. "
+            f"Set your password here using this email address:\n{settings.SITE_URL}/reset-password/\n\n"
+            "Have your school ID ready the first time you log in.",
+            settings.DEFAULT_FROM_EMAIL, [user.email],
+        )
+    except Exception:  # noqa: BLE001
+        return user, False
+    return user, True
+
+
+def update_account(user, values, by):
+    for field, value in values.items():
+        setattr(user, field, value)
+    user.save(update_fields=list(values))
+    audit(by, "account_updated", user)
+
+
+def delete_account(user, by):
+    if user.pk == by.pk:
+        raise ServiceError("You cannot delete your own account here.")
+    if user.requests.exists() or user.borrowings.exists():
+        # Borrowing records must survive, so these accounts can only be deactivated.
+        raise ServiceError("This account has borrowing history. Deactivate it instead.")
+    discard_id_images(user)
+    if user.profile_image:
+        user.profile_image.delete(save=False)
+    audit(by, "account_deleted", user)
+    user.delete()  # the face template and the verification log go with the account
+
+
+def reset_face(user, by):
+    """Forget the person's face template. They add their school ID again the next time they log in."""
+    discard_id_images(user)
+    user.face_template, user.face_model, user.face_enrolled_at = None, "", None
+    user.save(update_fields=["face_template", "face_model", "face_enrolled_at"])
+    audit(by, "face_reset", user)
+
+
+def deactivate_account(user, by):
+    """Block login, end every session, and free the stock their open requests hold. Returns (canceled, released)."""
+    user.is_active = False
+    user.save(update_fields=["is_active"])
+    audit(by, "account_deactivated", user)
+    invalidate_user_sessions(user)
+    return close_open_requests(user, by)

@@ -1,9 +1,13 @@
 """Account rules (core/logic/accounts.py), through the endpoints and admin actions that use them."""
+from datetime import timedelta
+
+from django.contrib.sessions.models import Session
 from django.core import mail
 from django.core.cache import cache
-from django.test import TestCase
+from django.test import Client, TestCase
+from django.utils import timezone
 
-from core.models import User
+from core.models import AuditLog, BorrowRequest, Item, User
 
 PASSWORD = "Strong@123"
 
@@ -25,3 +29,22 @@ class ResendVerificationTests(TestCase):
         self.assertIn("/verify-email/", mail.outbox[0].body)
         again = ask()
         self.assertEqual((again.status_code, again.json()["message"]), (429, "Please wait a minute before asking for another link."))
+
+
+class DjangoAdminDeactivationTests(TestCase):
+    def test_django_admin_deactivation_ends_sessions_and_cancels_requests(self):
+        boss = User.objects.create_superuser("boss.acct@reuse.com", PASSWORD, first_name="Boss", last_name="Acct")
+        student = member()
+        now = timezone.now()
+        req = BorrowRequest.objects.create(
+            request_id="R09001", user=student, item=Item.objects.create(name="Projector", category="av", total_qty=3),
+            quantity=1, reason="class_activity", borrow_at=now + timedelta(days=1), return_at=now + timedelta(days=2))
+        Client().force_login(student)  # a live session that must end
+        self.client.force_login(boss)
+        self.client.post("/admin/core/user/", {"action": "deactivate_accounts", "_selected_action": [student.pk]})
+        student.refresh_from_db()
+        req.refresh_from_db()
+        self.assertFalse(student.is_active)
+        self.assertEqual(req.status, "canceled")
+        self.assertFalse(any(s.get_decoded().get("_auth_user_id") == str(student.pk) for s in Session.objects.all()))
+        self.assertTrue(AuditLog.objects.filter(action="account_deactivated", target_id=student.email).exists())

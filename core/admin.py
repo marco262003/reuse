@@ -5,9 +5,9 @@ from django.contrib.auth.forms import UserChangeForm, UserCreationForm
 from .models import (
     AuditLog, Borrowing, BorrowRequest, Delivery, Item, ItemSubscription, Notification, User, VerificationRecord,
 )
-from .logic.security import invalidate_user_sessions
+from .logic.accounts import deactivate_account
 from .logic.borrowing import (
-    ServiceError, approve_request, audit, cancel_reservation_as_admin, close_open_requests, confirm_pickup,
+    ServiceError, approve_request, audit, cancel_reservation_as_admin, confirm_pickup,
     confirm_return, item_stock_changed, reject_request,
 )
 
@@ -57,11 +57,7 @@ class UserAdmin(BaseUserAdmin):
     @admin.action(description="Deactivate selected accounts (blocks login, ends sessions)")
     def deactivate_accounts(self, request, queryset):
         for user in queryset:
-            user.is_active = False
-            user.save(update_fields=["is_active"])
-            invalidate_user_sessions(user)
-            audit(request.user, "account_deactivated", user)
-            close_open_requests(user, request.user)  # frees stock held by their requests
+            deactivate_account(user, request.user)  # also frees stock held by their requests
         self.message_user(request, f"{queryset.count()} account(s) deactivated.")
 
     @admin.action(description="Reactivate selected accounts")
