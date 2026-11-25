@@ -129,3 +129,23 @@ class ListTests(StaffCase):
         for page in ("99", "abc", "-1"):
             with self.subTest(page=page):
                 self.assertEqual(self.client.get(f"/admin-dashboard/requests/?status=pending&page={page}").status_code, 200)
+
+
+class RequestActionTests(StaffCase):
+    def test_request_actions_say_what_happened(self):
+        first, second = make_request(self.juan, self.item), make_request(self.juan, self.item)
+        held = make_request(self.juan, self.item, status="approved", by=self.boss)
+        res = self.client.post(f"/admin-dashboard/requests/{first.pk}/approve/", follow=True)
+        self.assertIn(f"{first.request_id} approved. 1 × Projector is reserved for Juan Cruz.", messages_of(res))
+        res = self.client.post(f"/admin-dashboard/requests/{first.pk}/pickup/", follow=True)
+        started = Borrowing.objects.get(request=first).borrowing_id
+        self.assertIn(f"{first.request_id} picked up. Borrowing {started} started.", messages_of(res))
+        res = self.client.post(f"/admin-dashboard/requests/{second.pk}/reject/", {"rejection_reason": "Broken"}, follow=True)
+        self.assertIn(f"{second.request_id} rejected.", messages_of(res))
+        res = self.client.post(f"/admin-dashboard/requests/{held.pk}/cancel/", follow=True)
+        self.assertIn(f"{held.request_id} reservation canceled.", messages_of(res))
+
+    def test_cancel_reservation_asks_first(self):
+        held = make_request(self.juan, self.item, status="approved", by=self.boss)
+        self.assertContains(self.client.get("/admin-dashboard/requests/"),
+                            f"return confirm('Cancel the reservation {held.request_id} for Juan Cruz? The units go back into stock.')")

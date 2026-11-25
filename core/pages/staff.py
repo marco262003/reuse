@@ -185,12 +185,19 @@ def request_action(request, request_id, action):
     if request.method != "POST": return redirect("staff_requests")
     req = get_object_or_404(BorrowRequest, pk=request_id)
     try:
-        if action == "approve": approve_request(req.pk, request.user)
-        elif action == "reject": reject_request(req.pk, request.user, request.POST.get("rejection_reason", ""))
-        elif action == "pickup": confirm_pickup(req.pk, request.user)
-        elif action == "cancel": cancel_reservation_as_admin(req.pk, request.user)
+        if action == "approve":
+            approve_request(req.pk, request.user)
+            done = f"approved. {req.quantity} × {req.item.name} is reserved for {req.user.full_name}."
+        elif action == "reject":
+            reject_request(req.pk, request.user, request.POST.get("rejection_reason", ""))
+            done = "rejected."
+        elif action == "pickup":
+            done = f"picked up. Borrowing {confirm_pickup(req.pk, request.user).borrowing_id} started."
+        elif action == "cancel":
+            cancel_reservation_as_admin(req.pk, request.user)
+            done = "reservation canceled."
         else: raise ServiceError("Unknown request action.")
-        messages.success(request, f"{req.request_id}: action completed.")
+        messages.success(request, f"{req.request_id} {done}")
     except ServiceError as exc:
         messages.error(request, exc.message)
     return _back(request, "staff_requests")
