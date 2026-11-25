@@ -2,18 +2,25 @@
 {% block title %}Notifications{% endblock %}
 {% block crumb %}Notifications{% endblock %}
 {% block page_title %}Notifications{% endblock %}
-{% block page_sub %}Latest system notifications, shown here for monitoring. User-facing notifications remain available in each user's account.{% endblock %}
+{% block page_sub %}Things that need your attention. Items new since your last visit are marked.{% endblock %}
 {% block content %}
 <div class="tablewrap">
   <table>
-    <thead><tr><th>Time</th><th>User</th><th>Type</th><th>Message</th><th>Read</th></tr></thead>
-    <tbody>{% for n in notifications %}<tr>
-      <td>{{ n.created_at|date:"M d, Y · g:i A" }}</td>
-      <td>{{ n.user.full_name }}<small>{{ n.user.email }}</small></td>
-      <td>{{ n.get_type_display }}</td>
-      <td>{{ n.message }}</td>
-      <td><span class="status {% if not n.is_read %}pending{% endif %}">{{ n.is_read|yesno:"Read,Unread" }}</span></td>
-    </tr>{% empty %}<tr><td colspan="5" class="empty">No notifications yet.</td></tr>{% endfor %}</tbody>
+    <thead><tr><th><span class="sr-only">New</span></th><th>What</th><th>Details</th><th>When</th><th><span class="sr-only">Action</span></th></tr></thead>
+    <tbody>{% for a in alerts %}{% with o=a.obj %}<tr>
+      <td>{% if a.new %}<span class="status pending">New</span>{% endif %}</td>
+      {% if a.kind == "request" %}
+      <td>New request</td>
+      <td>{{ o.request_id }} · {{ o.item.name }} ×{{ o.quantity }} · {{ o.user.full_name }}</td>
+      <td>{{ o.created_at|date:"M d, Y · g:i A" }}</td>
+      <td><a class="btn secondary btn-sm" href="{% url 'staff_requests' %}?q={{ o.request_id }}">Review</a></td>
+      {% else %}
+      <td>Overdue</td>
+      <td>{{ o.borrowing_id }} · {{ o.item.name }} ×{{ o.quantity }} · {{ o.user.full_name }}</td>
+      <td>due {{ o.due_at|date:"M d, Y · g:i A" }}</td>
+      <td><a class="btn secondary btn-sm" href="{% url 'staff_borrowings' %}?q={{ o.borrowing_id }}">View</a></td>
+      {% endif %}
+    </tr>{% endwith %}{% empty %}<tr><td colspan="5" class="empty">Nothing needs your attention.</td></tr>{% endfor %}</tbody>
   </table>
 </div>
 {% endblock %}

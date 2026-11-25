@@ -34,9 +34,7 @@
         <div class="navgroup">
           <div class="navlabel">ACCOUNT</div>
           <a class="navitem" href="{% url 'dashboard' %}" title="User View"><span class="navicon">{% include "partials/icon.html" with name="browse" %}</span><span class="txt">User View</span></a>
-          <a class="navitem" href="/admin/password_change/" title="Profile / Password"><span class="navicon">{% include "partials/icon.html" with name="profile" %}</span><span class="txt">Profile / Password</span></a>
-          <a class="navitem" href="/admin/" title="Django Admin"><span class="navicon">{% include "partials/icon.html" with name="settings" %}</span><span class="txt">Django Admin</span></a>
-        </div>
+          <a class="navitem" href="/admin/password_change/" title="Profile / Password"><span class="navicon">{% include "partials/icon.html" with name="profile" %}</span><span class="txt">Profile / Password</span></a>        </div>
       </nav>
       <div class="sidebarbottom">
         <form method="post" action="{% url 'staff_logout' %}">{% csrf_token %}<button type="submit" class="navitem" title="Sign Out"><span class="navicon">{% include "partials/icon.html" with name="logout" %}</span><span class="txt">Sign Out</span></button></form>
@@ -50,9 +48,7 @@
         <div class="topright">
           <a class="iconbutton {% if url_name == 'staff_notifications' %}is-active{% endif %}" href="{% url 'staff_notifications' %}" title="Notifications" aria-label="Notifications{% if unread_notifications %}, {{ unread_notifications }} unread{% endif %}">{% include "partials/icon.html" with name="bell" %}{% if unread_notifications %}<span class="ping"></span>{% endif %}</a>
           <span class="rolepill">ADMIN</span>
-          <a class="switchrole" href="{% url 'dashboard' %}" title="Use REUSE as a borrower">User View</a>
-          <a class="switchrole" href="/admin/">Django Admin</a>
-          <span title="{{ admin_user.email }}">{% include "partials/avatar.html" with u=admin_user %}</span>
+          <a class="switchrole" href="{% url 'dashboard' %}" title="Use REUSE as a borrower">User View</a>          <span title="{{ admin_user.email }}">{% include "partials/avatar.html" with u=admin_user %}</span>
         </div>
       </header>
 

@@ -10,10 +10,9 @@ from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 
-from ..logic import accounts, analytics, face_login
+from ..logic import accounts, alerts, analytics, face_login
 from ..models import (
-    AuditLog, Borrowing, BorrowingStatus, BorrowRequest, Category, Condition,
-    Delivery, Item, Notification, RequestStatus, User, UserType,
+    Borrowing, BorrowingStatus, BorrowRequest, Category, Condition, Item, RequestStatus, User, UserType,
 )
 from ..logic.borrowing import (
     ServiceError, approve_request, audit, cancel_reservation_as_admin,
@@ -22,15 +21,15 @@ from ..logic.borrowing import (
 
 
 def _ctx(request, title, **extra):
-    return {"admin_title": title, "admin_user": request.user, **extra}
+    return {"admin_title": title, "admin_user": request.user, **_badge_counts(request.user, timezone.now()), **extra}
 
 
-def _badge_counts(now):
+def _badge_counts(user, now):
     """Counts the admin sidebar badges and stat cards share."""
     return {
         "pending_requests": BorrowRequest.objects.filter(status=RequestStatus.PENDING).count(),
         "overdue_returns": Borrowing.objects.filter(status=BorrowingStatus.ACTIVE, due_at__lt=now).count(),
-        "unread_notifications": Notification.objects.filter(is_read=False).count(),
+        "unread_notifications": alerts.count_new(user, now),
     }
 
 
@@ -46,7 +45,6 @@ def dashboard(request):
     by_status = dict(BorrowRequest.objects.values_list("status").annotate(n=Count("id")).values_list("status", "n"))
     return render(request, "admin/dashboard.html", _ctx(
         request, "Dashboard",
-        **_badge_counts(now),
         total_items=units["items"],
         active_borrowings=Borrowing.objects.filter(status=BorrowingStatus.ACTIVE).count(),
         available_units=max(units["total"] - units["reserved"] - units["borrowed"] - units["repair"], 0),
@@ -64,7 +62,6 @@ def analytics_page(request):
     now = timezone.now()
     return render(request, "admin/analytics.html", _ctx(
         request, "Analytics",
-        **_badge_counts(now),
         trend=analytics.demand_trend(now),
         outlook=analytics.stock_outlook(now),
         top=analytics.top_items(now=now),
@@ -341,8 +338,10 @@ def user_toggle(request, user_id):
 
 @staff_member_required(login_url="login")
 def notifications(request):
-    qs = Notification.objects.select_related("user", "request", "borrowing").all()[:100]
-    return render(request, "admin/notifications.html", _ctx(request, "Alerts", notifications=qs))
+    now = timezone.now()
+    items = alerts.rows(request.user, now)
+    alerts.mark_seen(request.user, now)  # before _ctx, so this page's own number already reads 0
+    return render(request, "admin/notifications.html", _ctx(request, "Notifications", alerts=items))
 
 
 @staff_member_required(login_url="login")

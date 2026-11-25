@@ -51,6 +51,8 @@ class User(AbstractBaseUser, PermissionsMixin):
     # Consent for email / SMS notifications (web notifications are always saved).
     notify_email = models.BooleanField(default=True)
     notify_sms = models.BooleanField(default=True)
+    # Staff only: when they last opened the Notifications page; newer attention items count as new.
+    alerts_seen_at = models.DateTimeField(null=True, blank=True)
 
     date_joined = models.DateTimeField(default=timezone.now)
 
