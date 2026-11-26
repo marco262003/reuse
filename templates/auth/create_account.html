@@ -27,6 +27,7 @@
   </div>
   <p class="auth-hint" id="id-help">JPG, PNG or PDF, up to {{ upload_limits.megabytes }} MB. Lay the card flat in good light, with no glare on the photo.</p>
   <button type="button" class="btn btn-primary btn-block" id="id-continue">Read My ID</button>
+  <a class="btn btn-outline btn-block" id="back-to-login" href="{% url 'login' %}">Back</a>
   <p class="auth-foot" id="id-back-to-form" hidden><button type="button" class="text-link" id="keep-id">Keep the ID I already added</button></p>
   <p class="auth-foot">Already have an account? <a href="{% url 'login' %}">Log in</a></p>
 </section>
@@ -36,6 +37,10 @@
   <p class="auth-sub">Check what we read from your ID, then fill in the rest.</p>
   <p class="form-alert is-info" id="extract-note" hidden></p>
   <fieldset class="field-group">
+    <legend>Your role</legend>
+    {% for f in role_fields %}{% include "partials/registration_field.html" %}{% endfor %}
+  </fieldset>
+  <fieldset class="field-group">
     <legend>From your school ID</legend>
     {% for f in id_fields %}{% include "partials/registration_field.html" %}{% endfor %}
   </fieldset>
@@ -44,7 +49,7 @@
     {% for f in manual_fields %}{% include "partials/registration_field.html" %}{% endfor %}
   </fieldset>
   <button type="submit" class="btn btn-primary btn-block" id="review-btn">Review</button>
-  <p class="auth-foot"><button type="button" class="text-link" id="change-id">Use a different ID photo</button></p>
+  <button type="button" class="btn btn-outline btn-block" id="change-id">Back</button>
 </form>
 
 <section id="step-review" aria-labelledby="review-title" hidden>
@@ -52,7 +57,7 @@
   <p class="auth-sub">Nothing is saved until you create the account. We'll then send a link to your school email.</p>
   <div id="review-list"></div>
   <button type="button" class="btn btn-primary btn-block" id="submit-btn">Create Account</button>
-  <button type="button" class="btn btn-outline btn-block" id="edit-btn">Edit Details</button>
+  <button type="button" class="btn btn-outline btn-block" id="edit-btn">Back</button>
 </section>
 
 {{ registration_schema|json_script:"registration-schema" }}

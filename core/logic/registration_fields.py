@@ -26,6 +26,8 @@ class Field:
     max_length: int = 0
     choices: tuple = ()
     autocomplete: str = "off"
+    only_for: tuple = ()      # user types who see it (and get it saved); empty = everyone
+    fixed: str = ""           # shown read-only; the server saves this value whatever is sent
 
 
 FIELDS = (
@@ -36,19 +38,21 @@ FIELDS = (
     Field("suffix", "Suffix (optional)", ID, max_length=10),
     Field("student_id_number", "School ID number", ID, required=True, max_length=20),
     # --- Never autofilled, overwritten or cleared ---
-    Field("program", "Course / program", required_for=("student",), max_length=120),
-    Field("year_level", "Year level", required_for=("student",), kind="select", choices=YEAR_LEVELS),
-    Field("college", "College / department (optional)", max_length=120),
+    # REUSE serves CICS only, and BSIT is its only program, so neither is asked.
+    Field("user_type", "User type", MANUAL, required=True, kind="select", choices=USER_TYPES),
+    Field("college", "Department", fixed="CICS"),
+    Field("program", "Program", only_for=("student",), fixed="BSIT"),
+    Field("year_level", "Year level", required_for=("student",), only_for=("student",), kind="select", choices=YEAR_LEVELS),
     Field("sex", "Sex (optional)", kind="select", choices=SEXES),
     Field("email", "School email", MANUAL, required=True, kind="email", autocomplete="username"),
     Field("mobile", "Mobile number", MANUAL, required=True, kind="tel", autocomplete="tel-national"),
-    Field("user_type", "User type", MANUAL, required=True, kind="select", choices=USER_TYPES),
     Field("password", "Password", MANUAL, required=True, kind="password", autocomplete="new-password"),
     Field("confirm_password", "Confirm password", MANUAL, required=True, kind="password", autocomplete="new-password"),
     Field("consent", "Consent", MANUAL, required=True, kind="checkbox"),
 )
 
 BY_NAME = {f.name: f for f in FIELDS}
+ROLE_FIELDS = ("user_type", "college", "program", "year_level")  # drawn first: the user type decides the rest
 ID_DERIVED = frozenset(f.name for f in FIELDS if f.source == ID)
 MANUAL_ONLY = frozenset(f.name for f in FIELDS if f.source != ID)
 

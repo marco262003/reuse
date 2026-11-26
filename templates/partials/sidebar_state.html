@@ -1,0 +1,3 @@
+{% comment %}Runs before the page is drawn, so a collapsed sidebar never opens and shrinks again on navigation.
+Narrow windows (the 650px breakpoint in style.css and shell.js) always start collapsed.{% endcomment %}
+<script>try { if (matchMedia("(max-width: 650px)").matches || localStorage.getItem("reuse.sidebar") === "collapsed") document.documentElement.classList.add("collapsed"); } catch (e) {}</script>

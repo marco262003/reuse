@@ -52,13 +52,16 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round
   display: flex; flex-direction: column; transition: width .22s; flex-shrink: 0;
   position: sticky; top: 0; height: 100vh; overflow-y: auto;
 }
-.sidebar.collapsed { width: 76px; padding: 18px 9px; }
+.sidebar > * { flex-shrink: 0; } /* scroll when short; squeezing let the nav cover the collapse button */
+.collapsed .sidebar { width: 76px; padding: 18px 9px; } /* "collapsed" sits on <html>: see partials/sidebar_state.html */
 .brand { display: flex; align-items: center; gap: 10px; padding: 0 5px 17px; border-bottom: 1px solid var(--line); min-height: 64px; text-decoration: none; }
 .brand img { width: 43px; height: 43px; object-fit: contain; flex-shrink: 0; }
 .brandlink { display: flex; align-items: center; gap: 10px; text-decoration: none; min-width: 0; }
 .brandtext { font-size: 20px; letter-spacing: 1.2px; font-weight: 850; color: var(--maroon); }
 .brandtext small { display: block; font-size: 8px; letter-spacing: .55px; color: #999; margin-top: 2px; font-weight: 600; }
 .collapse { margin-left: auto; border: 0; background: #f5f1f2; color: var(--maroon); width: 30px; height: 30px; border-radius: 7px; font-size: 18px; flex-shrink: 0; line-height: 1; }
+.collapse::after { content: "«"; }
+.collapsed .collapse::after { content: "»"; }
 .navgroup { margin-top: 20px; }
 .navlabel { font-size: 9px; letter-spacing: 1.1px; font-weight: 800; color: #a29ba0; padding: 0 11px 7px; }
 .navitem {
@@ -378,7 +381,7 @@ select.input, .field select, select.control { appearance: none; background-image
 .qty-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .dt-row { display: flex; gap: 8px; }
 .dt-row > * { flex: 1; min-width: 0; }
-.control:disabled { color: var(--muted); background-color: #f1eff0; cursor: not-allowed; }
+.control:disabled, .input[readonly] { color: var(--muted); background-color: #f1eff0; cursor: not-allowed; }
 .qty-row input { width: 72px; text-align: center; }
 .qty-btn { width: 34px; height: 34px; border: 1px solid var(--line); background: white; border-radius: 8px; color: var(--maroon); font-size: 16px; line-height: 1; }
 .qty-btn:hover { background: #f8f5f6; }
@@ -530,13 +533,9 @@ body.auth { min-height: 100vh; background: var(--bg); }
   .guidesteps { grid-template-columns: 1fr; }
 }
 @media (max-width: 650px) {
-  .sidebar, .sidebar.collapsed { width: 70px; padding: 14px 8px; }
-  .sidebar .brandtext, .sidebar .navlabel, .sidebar .navitem .txt, .sidebar .accounttext { display: none; }
-  .sidebar .brand { justify-content: center; padding: 0 0 13px; flex-wrap: wrap; }
-  .sidebar .collapse { display: none; }
-  .sidebar .navitem { justify-content: center; padding: 12px 0; position: relative; }
-  .sidebar .navbadge { position: absolute; right: 0; top: 2px; padding: 2px 4px; }
-  .sidebar .account { justify-content: center; }
+  /* Narrow windows start collapsed; expanding floats the sidebar over the page instead of squeezing it. */
+  .sidebar { position: fixed; left: 0; top: 0; z-index: 50; }
+  .main { margin-left: 76px; }
   .topbar { padding: 0 12px; }
   .topright { gap: 6px; }
   .workspace { padding: 17px 11px; }

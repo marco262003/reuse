@@ -110,9 +110,10 @@ The stored template is never sent to the browser, and neither is the similarity 
 | `last_name` | varchar(60) | Required; compound surnames stay whole |
 | `suffix` | varchar(10) | Empty, or Jr, Sr, II, III, IV, V, or other short text |
 | `student_id_number` | varchar(20), unique, null | One account per ID number |
-| `program` | varchar(120) | Typed by the student |
-| `year_level` | varchar(20) | `1` to `6`, chosen by the student |
-| `sex`, `college` | varchar | Optional, typed by the student |
+| `program` | varchar(120) | `BSIT` for students, empty for faculty and staff; set by the server |
+| `year_level` | varchar(20) | `1` to `6`, chosen by the student; empty for faculty and staff |
+| `sex` | varchar | Optional, chosen by the person |
+| `college` | varchar(120) | `CICS` for everyone; set by the server (shown as Department) |
 | `face_template` | bytea, null | Encrypted face template. Not a photo. |
 | `face_model` | varchar(40) | Which engine made the template |
 | `face_enrolled_at` | timestamptz, null | |
@@ -303,9 +304,12 @@ One list, `FIELDS` in `core/logic/registration_fields.py`, is the only place a f
 | `last_name`, `first_name` | ID-derived | Yes |
 | `middle_name`, `suffix` | ID-derived | No |
 | `student_id_number` | ID-derived | Yes |
-| `program`, `year_level` | Manual only | Students only |
-| `college`, `sex` | Manual only | No |
-| `email`, `mobile`, `user_type` | Manual only | Yes |
+| `user_type` | Manual only, shown first: it decides which of the next fields appear | Yes |
+| `college` (Department) | Fixed `CICS`, shown read-only | No |
+| `program` | Fixed `BSIT`, shown read-only to students only | No |
+| `year_level` | Manual only, shown to students only | Students only |
+| `sex` | Manual only | No |
+| `email`, `mobile` | Manual only | Yes |
 | `password`, `confirm_password` | Manual only, `autocomplete="new-password"` | Yes |
 | `consent` | Manual only | Yes |
 
@@ -412,7 +416,7 @@ All tunable values are in `reuse_project/registration_config.py`, loaded by `set
 
 ## 11. Decisions I made that you can overrule
 
-1. Only names and the ID number are required of everyone; program and year level only of students. Date of birth, address and "ID valid until" are no longer collected.
+1. Only names and the ID number are required of everyone; year level only of students. Department (CICS) and, for students, Program (BSIT) are set by the server, whatever the browser sends. Date of birth, address and "ID valid until" are no longer collected.
 2. ID images are deleted as soon as the account exists. Only a hash and metadata remain.
 3. Command-line administrator accounts skip the face scan unless they add an ID.
 4. The email code can be requested when the camera doesn't work, not only after 3 failed scans. Without that, nobody could log in on a computer with no webcam.

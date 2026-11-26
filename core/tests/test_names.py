@@ -142,7 +142,7 @@ class FieldClassificationTests(SimpleTestCase):
         self.assertEqual(rf.ID_DERIVED | rf.MANUAL_ONLY, set(rf.BY_NAME))
         self.assertFalse(rf.ID_DERIVED & rf.MANUAL_ONLY)
         self.assertTrue({"email", "mobile", "user_type", "password", "confirm_password", "consent",
-                         "program", "year_level", "college", "sex"} <= rf.MANUAL_ONLY)
+                 "program", "year_level", "sex"} <= rf.MANUAL_ONLY)
         self.assertFalse({"date_of_birth", "address", "id_valid_until"} & set(rf.BY_NAME))  # no longer collected
         self.assertTrue({"first_name", "middle_name", "last_name", "suffix", "student_id_number"} <= rf.ID_DERIVED)
 
@@ -166,7 +166,7 @@ class FieldClassificationTests(SimpleTestCase):
             self.assertEqual(rf.BY_NAME[name].autocomplete, "new-password")
 
     def test_required_depends_on_user_type(self):
-        self.assertTrue(rf.is_required(rf.BY_NAME["program"], "student"))
-        self.assertFalse(rf.is_required(rf.BY_NAME["program"], "faculty"))
+        self.assertTrue(rf.is_required(rf.BY_NAME["year_level"], "student"))
+        self.assertFalse(rf.is_required(rf.BY_NAME["year_level"], "faculty"))
         self.assertTrue(rf.is_required(rf.BY_NAME["last_name"], "staff"))
         self.assertFalse(rf.is_required(rf.BY_NAME["middle_name"], "student"))

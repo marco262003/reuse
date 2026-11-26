@@ -6,6 +6,7 @@
   <title>{% block title %}{{ admin_title }}{% endblock %} | REUSE Admin</title>
   <link rel="icon" type="image/png" href="{% static 'img/reuse-logo-maroon.png' %}">
   <link rel="stylesheet" href="{% static 'css/style.css' %}">
+  {% include "partials/sidebar_state.html" %}
 </head>
 {% with url_name=request.resolver_match.url_name %}
 <body class="admin">
@@ -14,7 +15,7 @@
     <aside class="sidebar" id="sidebar">
       <div class="brand">
         <a class="brandlink" href="{% url 'staff_dashboard' %}"><img src="{% static 'img/reuse-logo-maroon.png' %}" alt="REUSE logo"><span class="brandtext">REUSE<small>COMMUNITY RESOURCE SYSTEM</small></span></a>
-        <button type="button" class="collapse" id="collapse" title="Collapse sidebar" aria-label="Collapse sidebar" aria-controls="sidebar" aria-expanded="true">«</button>
+        <button type="button" class="collapse" id="collapse" title="Collapse sidebar" aria-label="Collapse sidebar" aria-controls="sidebar" aria-expanded="true"></button>
       </div>
       <nav aria-label="Admin">
         <div class="navgroup">

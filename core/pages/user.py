@@ -24,7 +24,8 @@ def _registration_context():
     return {
         # The form is drawn from the field classification, and the same list drives the autofill script.
         "id_fields": [f for f in rf.FIELDS if f.source == rf.ID],
-        "manual_fields": [f for f in rf.FIELDS if f.source == rf.MANUAL],
+        "role_fields": [rf.BY_NAME[name] for name in rf.ROLE_FIELDS],
+        "manual_fields": [f for f in rf.FIELDS if f.source == rf.MANUAL and f.name not in rf.ROLE_FIELDS],
         "registration_schema": rf.schema(),
         "upload_limits": {"max_bytes": settings.ID_UPLOAD_MAX_BYTES, "types": list(settings.ID_UPLOAD_TYPES), "megabytes": megabytes},
         "id_retention_days": settings.ID_IMAGE_RETENTION_DAYS,

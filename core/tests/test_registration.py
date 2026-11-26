@@ -265,7 +265,8 @@ class RegisterTests(RegistrationCase):
         user = User.objects.get()
         self.assertEqual((user.first_name, user.middle_name, user.last_name, user.suffix), ("Juan", "S", "Dela Cruz", "Jr"))  # a typed full middle name keeps its initial
         self.assertEqual((user.full_name, user.short_name), ("Juan S. Dela Cruz Jr", "Juan Dela Cruz"))
-        self.assertEqual((user.student_id_number, user.program, user.year_level), ("21-12345", "BS Information Technology", "3"))
+        self.assertEqual((user.student_id_number, user.program, user.year_level, user.college),
+                         ("21-12345", "BSIT", "3", "CICS"))  # the program sent by the form is ignored
         self.assertEqual((user.email, user.mobile, user.user_type), ("juan@g.batstate-u.edu.ph", "+639171234567", "student"))
         self.assertNotIn(PASSWORD, user.password)
         self.assertTrue(user.check_password(PASSWORD))
@@ -304,16 +305,20 @@ class RegisterTests(RegistrationCase):
         )
         self.assertEqual(res.status_code, 400)
         self.assertEqual(set(res.json()["errors"]), {
-            "first_name", "last_name", "suffix", "student_id_number", "program", "year_level",  # "-" = no initial
+            "first_name", "last_name", "suffix", "student_id_number", "year_level",  # "-" = no initial
             "sex", "email", "mobile", "password", "confirm_password", "consent",
         })
         self.assertEqual(User.objects.count(), 0)
         self.assertEqual(self.register(consent="yes").json()["errors"], {"consent": "Please agree before continuing."})
         self.assertEqual(self.register(user_type="").json()["errors"], {"user_type": "Please fill out this field."})
 
-    def test_program_and_year_are_only_required_of_students(self):
+    def test_only_students_have_a_year_and_program_and_everyone_is_cics(self):
         self.read_id()
-        self.assertEqual(self.register(user_type="faculty", program="", year_level="").status_code, 201)
+        self.assertEqual(self.register(year_level="").json()["errors"], {"year_level": "Please fill out this field."})
+        res = self.register(user_type="faculty", program="BSCS", year_level="2", college="CCS")
+        self.assertEqual(res.status_code, 201, res.content)
+        user = User.objects.get()
+        self.assertEqual((user.college, user.program, user.year_level), ("CICS", "", ""))  # what was sent is ignored
 
     def test_names_single_initial_accents_and_null_text(self):
         self.read_id()
@@ -397,6 +402,9 @@ class RegisterTests(RegistrationCase):
         page = self.client.get("/create-account/").content.decode()
         for field in rf.FIELDS:
             self.assertIn(f'name="{field.name}"', page, field.name)
+        self.assertLess(page.index('name="user_type"'), page.index('name="last_name"'))  # the user type comes first
+        self.assertIn('value="CICS" readonly', page)
+        self.assertIn('value="BSIT" readonly', page)
         self.assertEqual(page.count('autocomplete="new-password"'), 2)
         self.assertIn('id="registration-schema"', page)
         self.assertIn('id="face-step"', self.client.get("/login/").content.decode())

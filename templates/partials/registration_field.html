@@ -31,7 +31,7 @@
 {% else %}
 <div class="field" data-field="{{ f.name }}">
   <label class="input-label" for="{{ f.name }}">{{ f.label }}</label>
-  <input class="input" id="{{ f.name }}" name="{{ f.name }}" type="{{ f.kind }}"{% if f.max_length %} maxlength="{{ f.max_length }}"{% endif %}
+  <input class="input" id="{{ f.name }}" name="{{ f.name }}" type="{{ f.kind }}"{% if f.fixed %} value="{{ f.fixed }}" readonly{% endif %}{% if f.max_length %} maxlength="{{ f.max_length }}"{% endif %}
          aria-describedby="{{ f.name }}-error" autocomplete="{{ f.autocomplete }}">
   <p class="field-error" id="{{ f.name }}-error"></p>
 </div>

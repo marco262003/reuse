@@ -1,25 +1,24 @@
 /* App shell shared by the user and admin sides: sidebar collapse, and links that open a collapsible form. */
 (function () {
+  // partials/sidebar_state.html sets the starting state before the page is drawn; this keeps the button in step.
   const KEY = "reuse.sidebar";
-  const sidebar = document.getElementById("sidebar");
+  const root = document.documentElement;
   const toggle = document.getElementById("collapse");
+  const narrow = matchMedia("(max-width: 650px)"); // same breakpoint as style.css
 
   function setCollapsed(on) {
-    if (!sidebar || !toggle) return;
-    sidebar.classList.toggle("collapsed", on);
-    toggle.textContent = on ? "»" : "«";
+    root.classList.toggle("collapsed", on);
     toggle.setAttribute("aria-label", on ? "Expand sidebar" : "Collapse sidebar");
     toggle.setAttribute("aria-expanded", String(!on));
     toggle.title = on ? "Expand sidebar" : "Collapse sidebar";
   }
 
-  if (sidebar && toggle) {
-    let saved = false;
-    try { saved = localStorage.getItem(KEY) === "collapsed"; } catch (e) { /* storage unavailable */ }
-    setCollapsed(saved);
+  if (toggle) {
+    setCollapsed(root.classList.contains("collapsed"));
     toggle.addEventListener("click", () => {
-      const on = !sidebar.classList.contains("collapsed");
+      const on = !root.classList.contains("collapsed");
       setCollapsed(on);
+      if (narrow.matches) return; // opening it on a narrow window is temporary
       try { localStorage.setItem(KEY, on ? "collapsed" : "open"); } catch (e) { /* storage unavailable */ }
     });
   }

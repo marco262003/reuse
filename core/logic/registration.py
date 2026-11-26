@@ -288,14 +288,17 @@ def clean_registration(data):
         "last_name": names.clean_name_part(data.get("last_name")),
         "suffix": names.clean_suffix(data.get("suffix")),
         "student_id_number": _text(data, "student_id_number").upper().replace(" ", ""),
-        "program": _text(data, "program"),
         "year_level": _text(data, "year_level"),
-        "college": _text(data, "college"),
         "sex": _text(data, "sex").lower(),
         "email": v.normalize_email(_text(data, "email")),
         "mobile": v.normalize_mobile(_text(data, "mobile")),
         "user_type": _text(data, "user_type"),
     }
+    for f in rf.FIELDS:  # the field list decides, not what was sent
+        if f.fixed:
+            values[f.name] = f.fixed
+        if f.only_for and values["user_type"] not in f.only_for:
+            values[f.name] = ""
     password = data.get("password") if isinstance(data.get("password"), str) else ""
     confirm = data.get("confirm_password") if isinstance(data.get("confirm_password"), str) else ""
     errors = {}
@@ -318,12 +321,8 @@ def clean_registration(data):
     elif values["user_type"] not in UserType.values:
         errors["user_type"] = "Select Student, Faculty or Staff."
 
-    for name in ("program", "year_level", "college"):
-        spec = rf.BY_NAME[name]
-        if not values[name] and rf.is_required(spec, values["user_type"]):
-            errors[name] = v.REQUIRED
-        elif spec.max_length and len(values[name]) > spec.max_length:
-            errors[name] = f"Use {spec.max_length} characters or fewer."
+    if not values["year_level"] and rf.is_required(rf.BY_NAME["year_level"], values["user_type"]):
+        errors["year_level"] = v.REQUIRED
     if values["year_level"] and values["year_level"] not in dict(rf.YEAR_LEVELS):
         errors["year_level"] = "Select a year level."
     if values["sex"] and values["sex"] not in dict(rf.SEXES):

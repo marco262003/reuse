@@ -33,6 +33,11 @@
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  // Each step is a browser-history entry at the same address, so the phone's Back button moves between
+  // steps too. Entries always run id → details → review, so going back n steps is history.go(-n).
+  history.scrollRestoration = "manual";
+  function go(step) { history.pushState({ step }, ""); show(step); }
+
   // ------------------------------------------------------------------ badges on the form
   function refreshBadge(name) {
     const label = form.querySelector(`[data-field="${name}"] .input-label`);
@@ -86,7 +91,7 @@
     R.alert($("extract-note"), notes.join(" "), "info");
     idRead = true;
     R.alert(alertBox, "");
-    show("details");
+    go("details");
   }
 
   $("id-continue").addEventListener("click", async () => {
@@ -112,10 +117,30 @@
     await useExtraction(res);
   });
 
-  $("change-id").addEventListener("click", () => { R.alert(alertBox, ""); show("id"); });
-  $("keep-id").addEventListener("click", () => { R.alert(alertBox, ""); show("details"); });
+  $("change-id").addEventListener("click", () => { R.alert(alertBox, ""); history.back(); });
+  $("keep-id").addEventListener("click", () => { R.alert(alertBox, ""); go("details"); });
+
+  // Back on the first step leaves sign-up, so ask first if anything would be lost.
+  let typed = false; // still true after an error resets idRead, when the typed details are still there
+  form.addEventListener("input", () => { typed = true; });
+  $("back-to-login").addEventListener("click", async (e) => {
+    if (!(idRead || typed || $("id-front").files.length || $("id-back").files.length)) return;
+    e.preventDefault();
+    const leave = await R.confirm({
+      title: "Leave sign-up?", message: "What you've entered will be lost.", confirmText: "Leave", cancelText: "Stay",
+    });
+    if (leave) window.location.href = $("back-to-login").href;
+  });
 
   // ------------------------------------------------------------------ step 2: details
+  // Program and year level are for students only ("only_for" in the field list).
+  const forThisType = (field) => !field.only_for.length || field.only_for.includes(text("user_type"));
+  const showTypeFields = () => schema.filter((field) => field.only_for.length).forEach((field) => {
+    form.querySelector(`[data-field="${field.name}"]`).hidden = !forThisType(field);
+  });
+  input("user_type").addEventListener("change", showTypeFields);
+  showTypeFields();
+
   function isRequired(field) {
     return field.required || (field.required_for || []).includes(text("user_type"));
   }
@@ -162,7 +187,7 @@
 
   function shown(field) {
     const el = input(field.name);
-    if (field.kind === "password") return "Hidden";
+    if (field.kind === "password") return "*".repeat(el.value.length);
     if (field.kind === "checkbox") return el.checked ? "Agreed" : "Not agreed";
     if (field.kind === "select") return el.value ? el.options[el.selectedIndex].text : "";
     if (field.name === "mobile") return text("mobile") ? "+63 " + text("mobile") : "";
@@ -177,27 +202,41 @@
 
   function buildReview() {
     const fromId = schema.filter((field) => field.source === "id");
-    const manual = schema.filter((field) => field.source !== "id" && field.name !== "confirm_password");
+    const manual = schema.filter((field) => field.source !== "id" && field.name !== "confirm_password" && forThisType(field));
     $("review-list").innerHTML =
       reviewGroup("From your school ID", fromId, (field) => ORIGIN_BADGE[R.autofill.origin(field.name, text(field.name), autofilled)]) +
       reviewGroup("About your account", manual, () => "");
   }
 
-  form.addEventListener("submit", (e) => {
-    e.preventDefault();
+  // Review always shows what is typed now: built after the form passes its checks.
+  function readyForReview() {
     R.clearErrors(form);
     R.alert(alertBox, "");
     const errors = checkForm();
     if (Object.keys(errors).length) {
       R.showErrors(form, errors);
       R.alert(alertBox, "Please fix the highlighted fields.");
-      return;
+      return false;
     }
     buildReview();
-    show("review");
+    return true;
+  }
+
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (readyForReview()) go("review");
   });
 
-  $("edit-btn").addEventListener("click", () => show("details"));
+  $("edit-btn").addEventListener("click", () => history.back());
+
+  // The phone's or browser's Back/Forward. A later step needs a read ID, and Review is re-checked and
+  // rebuilt; when either fails, step back through the history to the step the person can use.
+  window.addEventListener("popstate", (e) => {
+    const step = (e.state && e.state.step) || "id";
+    if (step !== "id" && !idRead) return history.go(-ORDER.indexOf(step));
+    if (step === "review" && !readyForReview()) return history.back(); // the errors are on Your details
+    show(step);
+  });
 
   $("submit-btn").addEventListener("click", async () => {
     const button = $("submit-btn");
@@ -209,10 +248,10 @@
       R.alert(alertBox, res.message || "We couldn't create your account. Please try again.");
       if (res.code === "no_reference_face" || res.code === "duplicate_id") {
         idRead = false;
-        show("id"); // the ID has to be added again
+        history.go(-2); // back to School ID through the history, so Back can't return to a step without an ID
         return;
       }
-      show("details");
+      history.back();
       R.showErrors(form, res.errors);
       return;
     }
@@ -223,5 +262,6 @@
   });
 
   R.bindEyes(document);
+  history.replaceState({ step: "id" }, "");
   show("id");
 })();
