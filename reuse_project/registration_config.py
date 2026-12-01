@@ -82,7 +82,7 @@ PENDING_LOGIN_SECONDS = 5 * 60     # time allowed between the password and the f
 ID_TEMPLATE = os.environ.get("ID_TEMPLATE", "batstateu")
 ID_TEMPLATES = {
     "batstateu": {
-        "name_format": "comma",                   # SURNAME, First Middle  ("no_comma" or "auto" also work)
+        "name_format": "no_comma",                # First Middle-initial / Surname (two lines); a printed comma still wins
         "student_id_pattern": r"\b\d{2}-\d{5}\b",  # SR-Code such as 21-12345
         "labels": {
             "name": ("student name", "name"),

@@ -53,7 +53,7 @@
     const box = $("recent-items");
     if (!list.length) return R.state.empty(box, "No items are available to request right now. Check back soon.");
     box.innerHTML = list.map((i) => row(i,
-      `${i.available_qty} available · ${esc(i.condition_label)} · Borrowed ${i.times_borrowed} time${i.times_borrowed === 1 ? "" : "s"}`,
+      `${i.available_qty} available now ·${esc(i.condition_label)} · Borrowed ${i.times_borrowed} time${i.times_borrowed === 1 ? "" : "s"}`,
       "", `data-item="${i.id}"`)).join("");
   }
 

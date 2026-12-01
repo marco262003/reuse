@@ -1,7 +1,5 @@
-/* Draws the dashboard's line chart and donut (REUSE design) from values already rendered in the page. */
+/* Draws the dashboard's weekly line chart (REUSE design) from values already rendered in the page. */
 (function () {
-  // Request statuses arrive in model order: pending, approved, rejected, canceled, picked up.
-  const COLORS = ["#eae6e9", "#800e30", "#a99da3", "#5e5560", "#c98b9c"];
   const NS = "http://www.w3.org/2000/svg";
 
   // Line chart: <div data-linechart><ol class="chartdata"><li data-label data-value [data-forecast data-low data-high]>…</li></ol></div>
@@ -26,11 +24,18 @@
     const x = (i) => (points.length === 1 ? W / 2 : (i / (points.length - 1)) * W);
     const y = (v) => H - bottom - (v / max) * (H - top - bottom);
     const lastActual = actual.length - 1;
+    // Y axis: whole-number steps of 1, 2 or 5 (x10^n), three to five of them, drawn as faint lines with their values.
+    const peak = max / 1.15;
+    const mag = 10 ** Math.floor(Math.log10(Math.max(peak / 4, 1)));
+    const tickStep = [1, 2, 5, 10].map((m) => m * mag).find((s) => s >= peak / 4);
+    const ticks = [];
+    for (let t = 0; t <= max; t += tickStep) ticks.push(t);
 
     // A single week is drawn as a flat line across the chart.
     const actualPts = points.length === 1 ? [[0, y(actual[0].value)], [W, y(actual[0].value)]] : actual.map((p, i) => [x(i), y(p.value)]);
     const line = path(actualPts);
     let svgInner =
+      ticks.map((t) => `<path d="M0 ${y(t).toFixed(1)}H${W}" stroke="#f0edef" stroke-width="1" vector-effect="non-scaling-stroke"/>`).join("") +
       `<path d="${line}L${actualPts[actualPts.length - 1][0].toFixed(1)} ${H}L${actualPts[0][0].toFixed(1)} ${H}Z" fill="#f0e7eb" stroke="none"/>` +
       `<path d="${line}" fill="none" stroke="#800e30" stroke-width="2.5" vector-effect="non-scaling-stroke"/>`;
 
@@ -56,6 +61,13 @@
     svg.setAttribute("aria-hidden", "true");
     svg.innerHTML = svgInner;
     chart.appendChild(svg);
+    ticks.forEach((t) => {
+      const label = document.createElement("span");
+      label.className = "ytick";
+      label.style.top = `${(y(t) / H) * 100}%`;
+      label.textContent = t;
+      chart.appendChild(label);
+    });
 
     // Points as HTML so they stay round when the SVG stretches; each shows its value on hover.
     points.forEach((p, i) => {
@@ -66,7 +78,7 @@
       dot.dataset.tip = p.forecast
         ? `Week of ${p.label}: ~${round(p.value)} forecast (${round(p.low)}–${round(p.high)})`
         : `Week of ${p.label}: ${p.value} pickup${p.value === 1 ? "" : "s"}`;
-      if (i > points.length / 2) dot.classList.add("tip-left");
+      if (i >= points.length / 2) dot.classList.add("tip-left"); // right half opens leftward; >= so 2 points work too
       chart.appendChild(dot);
     });
 
@@ -82,27 +94,5 @@
       axis.appendChild(span);
     });
     box.append(chart, axis);
-  });
-
-  // Donut: <div data-donut> with <span data-donut-total> and legend <li data-value>.
-  document.querySelectorAll("[data-donut]").forEach((box) => {
-    const items = [...box.querySelectorAll("li[data-value]")];
-    const values = items.map((li) => Number(li.dataset.value) || 0);
-    const total = values.reduce((a, b) => a + b, 0);
-    const totalEl = box.querySelector("[data-donut-total]");
-    if (totalEl) totalEl.textContent = String(total);
-    let start = 0;
-    const stops = [];
-    items.forEach((li, i) => {
-      const color = COLORS[i % COLORS.length];
-      const dot = li.querySelector(".dot");
-      if (dot) dot.style.background = color;
-      const pct = total ? (values[i] / total) * 100 : 0;
-      const b = li.querySelector("b");
-      if (b) b.textContent = `${values[i]} · ${Math.round(pct)}%`;
-      if (pct > 0) { stops.push(`${color} ${start}% ${start + pct}%`); start += pct; }
-    });
-    const donut = box.querySelector(".donut");
-    if (donut && stops.length) donut.style.background = `conic-gradient(${stops.join(",")})`;
   });
 })();

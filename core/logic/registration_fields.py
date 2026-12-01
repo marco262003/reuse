@@ -38,6 +38,7 @@ FIELDS = (
     Field("suffix", "Suffix (optional)", ID, max_length=10),
     Field("student_id_number", "School ID number", ID, required=True, max_length=20),
     # --- Never autofilled, overwritten or cleared ---
+    
     # REUSE serves CICS only, and BSIT is its only program, so neither is asked.
     Field("user_type", "User type", MANUAL, required=True, kind="select", choices=USER_TYPES),
     Field("college", "Department", fixed="CICS"),

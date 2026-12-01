@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>REUSE dashboard sketch</title>
+<style>
+:root{--page:#f5f4f1;--text-primary:#1f1d1a;--text-secondary:#5f5e5a;--text-muted:#888780;--surface-2:#fff;--border:rgba(0,0,0,.12);--border-strong:rgba(0,0,0,.3);--bg-neutral:#efede8;--bg-warning:#faeeda;--text-warning:#633806;--border-warning:#ef9f27}
+@media (prefers-color-scheme:dark){:root{--page:#1a1918;--text-primary:#f0efec;--text-secondary:#c3c2b7;--text-muted:#898781;--surface-2:#242321;--border:rgba(255,255,255,.12);--border-strong:rgba(255,255,255,.3);--bg-neutral:#31302d;--bg-warning:#412402;--text-warning:#faeeda;--border-warning:#ba7517}}
+*{box-sizing:border-box}
+body{margin:0;padding:16px;background:var(--page);color:var(--text-primary);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.4}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+select,input[type=date],button{height:30px;border:0.5px solid var(--border-strong);border-radius:8px;background:var(--surface-2);color:var(--text-primary);padding:0 8px;font:inherit;font-size:12px}
+button{cursor:pointer}
+.wrap{max-width:720px;margin:0 auto}
+.d{font-size:13px;color:var(--text-primary)}
+.row{display:grid;gap:8px;margin-bottom:8px}
+.card{background:var(--surface-2);border:0.5px solid var(--border);border-radius:10px;padding:8px 10px;min-width:0}
+.k small{display:block;font-size:11px;color:var(--text-secondary);white-space:nowrap}
+.k b{font-size:20px;font-weight:500;line-height:1.3}
+.k i{font-style:normal;display:block;font-size:11px;color:var(--text-muted)}
+.h{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px}
+.h b{font-size:12px;font-weight:500}
+.h span{font-size:11px;color:var(--text-muted)}
+.cw{display:flex;gap:4px}
+.yt{writing-mode:vertical-rl;transform:rotate(180deg);font-size:11px;color:var(--text-secondary);text-align:center;white-space:nowrap}
+.xt{font-size:11px;color:var(--text-secondary);text-align:center;margin-top:2px}
+.bars{display:flex;align-items:flex-end;gap:3px;height:100px;border-bottom:0.5px solid var(--border-strong)}
+.col{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;gap:2px;min-width:0}
+.col span{font-size:11px;color:var(--text-muted)}
+.lab{font-size:11px;color:var(--text-muted);text-align:center;flex:1;min-width:0;overflow:hidden;white-space:nowrap}
+.seg{width:100%;max-width:26px}
+.ln{display:flex;justify-content:space-between;font-size:12px;padding:3px 0;border-top:0.5px solid var(--border)}
+.ln em{font-style:normal;color:var(--text-muted);font-size:11px}
+.lg{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:11px;color:var(--text-secondary);margin-top:4px}
+.lg i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+.axh{display:flex;justify-content:space-between;font-size:11px;color:var(--text-secondary);border-bottom:0.5px solid var(--border-strong);padding-bottom:2px;margin-bottom:2px}
+.hb{display:grid;grid-template-columns:78px 1fr 22px;gap:6px;align-items:center;font-size:12px;padding:2px 0}
+.hb u{display:block;height:8px;background:var(--bg-neutral);border-radius:0 4px 4px 0;text-decoration:none}
+.hb u s{display:block;height:100%;background:#8a1c3c;border-radius:0 4px 4px 0;text-decoration:none}
+.hb span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hb b{font-weight:500;text-align:right;font-size:12px}
+.cap{font-size:11px;color:var(--text-secondary);margin-top:4px}
+.strip{display:flex;height:14px;gap:2px;margin:4px 0 2px}
+.strip div{height:100%}
+.heat{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}
+.heat div{border-radius:5px;text-align:center;padding:5px 0;font-size:11px;color:var(--text-secondary)}
+.heat b{display:block;font-size:14px;font-weight:500}
+.ctl{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-secondary)}
+#tip{position:fixed;z-index:10;pointer-events:none;display:none;max-width:240px;background:var(--text-primary);color:var(--surface-2);font-size:12px;padding:5px 8px;border-radius:6px;line-height:1.35}
+.hit{fill:transparent}.hit:hover{fill:currentColor;fill-opacity:.07}
+.col:hover,.hb:hover,.heat div:hover,.strip div:hover{opacity:.8}
+#note{display:none;font-size:12px;margin-bottom:8px;padding:6px 10px;border-radius:8px;background:var(--bg-neutral);color:var(--text-secondary)}
+#note.warn{background:var(--bg-warning);color:var(--text-warning);border:0.5px solid var(--border-warning)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h2 class="sr-only">Layout sketch of the REUSE dashboard with a period dropdown that sets the chart time unit.</h2>
+<div class="d">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;flex-wrap:wrap">
+    <div><b style="font-size:16px;font-weight:500">Dashboard</b> <span style="font-size:11px;color:var(--text-muted)">layout sketch, sample numbers</span></div>
+    <div class="ctl">
+      <span id="cr" style="display:none;gap:4px;align-items:center"><input type="date" id="df" aria-label="From date"> to <input type="date" id="dt" aria-label="To date"></span>
+      <label>Period <select id="per"><option value="t" selected>Today (by hour)</option><option value="w">Weekly (by day)</option><option value="m">Monthly (by week)</option><option value="y">Yearly (by month)</option><option value="c">Custom range</option></select></label>
+    </div>
+  </div>
+  <div id="note" role="status"></div>
+
+  <div class="row" style="grid-template-columns:repeat(6,minmax(0,1fr))">
+    <div class="card k"><small>Total users</small><b>126</b><i>right now</i></div>
+    <div class="card k"><small>Available units</small><b>48</b><i>of 61 units</i></div>
+    <div class="card k"><small>Pending</small><b>3</b><i style="color:#a32d2d">needs review</i></div>
+    <div class="card k"><small>Ready for pick-up</small><b>2</b><i>approved</i></div>
+    <div class="card k"><small>Active</small><b>7</b><i>with borrowers</i></div>
+    <div class="card k"><small>Overdue</small><b style="color:#a32d2d">1</b><i>chase</i></div>
+  </div>
+
+  <div class="row" style="grid-template-columns:3fr 2fr">
+    <div class="card"><div class="h"><b>Requests over time</b><span class="per-t"></span></div><svg id="s1" viewBox="0 0 300 136" width="100%" role="img" aria-label="Line chart of requested, approved and rejected requests"></svg>
+      <div class="lg"><span><i style="background:#8a1c3c"></i>Requested</span><span><i style="background:#d9758f"></i>Approved (dashed)</span><span><i style="background:#888780"></i>Rejected (dotted)</span></div></div>
+    <div class="card"><div class="h"><b>Request status</b><span class="per-t"></span></div>
+      <div style="display:flex;align-items:center;gap:10px"><svg id="dn" viewBox="0 0 42 42" width="96" height="96" role="img" aria-label="Donut chart of request status"></svg><div style="flex:1;min-width:0"><div class="axh"><span>Status</span><span>Requests</span></div><div id="dl"></div></div></div></div>
+  </div>
+
+  <div class="row" style="grid-template-columns:3fr 2fr">
+    <div class="card"><div class="h"><b>Returned items over time</b><span class="per-t"></span></div>
+      <div class="cw"><div class="yt">Items returned</div><div style="flex:1;min-width:0"><div class="bars" id="b3"></div><div style="display:flex;gap:3px" id="b3x"></div><div class="xt" id="b3t"></div></div></div>
+      <div class="lg"><span><i style="background:#8a1c3c"></i>On time</span><span><i style="background:#eda100"></i>Late</span></div></div>
+    <div class="card"><div class="h"><b>Return punctuality</b><span class="per-t"></span></div>
+      <div style="display:flex;align-items:center;gap:10px"><svg id="rg" viewBox="0 0 42 42" width="84" height="84" role="img" aria-label="Ring showing share of returns on time"></svg><div style="flex:1;min-width:0"><div id="lb"></div></div></div>
+      <div class="cap">Ring: % of returns on time</div></div>
+  </div>
+
+  <div class="row" style="grid-template-columns:1fr 1fr">
+    <div class="card"><div class="h"><b>User growth</b><span class="per-t"></span></div><svg id="s2" viewBox="0 0 300 124" width="100%" role="img" aria-label="Area chart of total registered users"></svg>
+      <div class="cap" style="margin-top:0">Users by type (count)</div>
+      <div class="strip"><div data-tip="Student: 82 users (65%)" style="flex:82;background:#8a1c3c"></div><div data-tip="Faculty: 28 users (22%)" style="flex:28;background:#d9758f"></div><div data-tip="Staff: 16 users (13%)" style="flex:16;background:#888780"></div></div>
+      <div class="lg"><span><i style="background:#8a1c3c"></i>Student 82</span><span><i style="background:#d9758f"></i>Faculty 28</span><span><i style="background:#888780"></i>Staff 16</span></div></div>
+    <div class="card"><div class="h"><b>Resources</b><span>units by category</span></div>
+      <div class="strip"><div data-tip="Electronics: 24 units (39%)" style="flex:24;background:#8a1c3c"></div><div data-tip="Tools: 18 units (30%)" style="flex:18;background:#d9758f"></div><div data-tip="Books: 12 units (20%)" style="flex:12;background:#888780"></div><div data-tip="Other: 7 units (11%)" style="flex:7;background:#eda100"></div></div>
+      <div class="lg" style="margin-bottom:8px"><span><i style="background:#8a1c3c"></i>Electronics 24</span><span><i style="background:#d9758f"></i>Tools 18</span><span><i style="background:#888780"></i>Books 12</span><span><i style="background:#eda100"></i>Other 7</span></div>
+      <div class="cap" style="margin:0 0 2px;font-weight:500;color:var(--text-primary)">Most requested resources</div>
+      <div class="axh"><span>Resource</span><span>Times requested</span></div>
+      <div class="hb" data-tip="Projector: requested 14 times"><span>Projector</span><u><s style="width:100%"></s></u><b>14</b></div>
+      <div class="hb" data-tip="Extension cord: requested 10 times"><span>Extension cord</span><u><s style="width:71%"></s></u><b>10</b></div>
+      <div class="hb" data-tip="Lab coat: requested 7 times"><span>Lab coat</span><u><s style="width:50%"></s></u><b>7</b></div></div>
+  </div>
+
+  <div class="row" style="grid-template-columns:3fr 2fr">
+    <div class="card"><div class="h"><b>Busiest weekdays</b><span>pickups, last 30 days (fixed)</span></div><div class="heat" id="ht"></div><div class="xt">Weekday · number = pickups · darker = busier</div></div>
+    <div class="card"><div class="h"><b>Most active users</b><span>last 30 days</span></div>
+      <div class="axh"><span>User</span><span>Borrows</span></div>
+      <div class="hb" data-tip="Student A: 8 borrows in the last 30 days" style="grid-template-columns:70px 1fr 18px"><span>Student A</span><u><s style="width:100%"></s></u><b>8</b></div>
+      <div class="hb" data-tip="Faculty B: 6 borrows in the last 30 days" style="grid-template-columns:70px 1fr 18px"><span>Faculty B</span><u><s style="width:75%"></s></u><b>6</b></div>
+      <div class="hb" data-tip="Student C: 4 borrows in the last 30 days" style="grid-template-columns:70px 1fr 18px"><span>Student C</span><u><s style="width:50%"></s></u><b>4</b></div></div>
+  </div>
+
+  <div class="row" style="grid-template-columns:1fr 1fr">
+    <div class="card"><div class="h"><b>Pending requests</b><span>awaiting approval</span></div>
+      <div class="ln">R00012 · Projector x1<em>Review</em></div><div class="ln">R00013 · Extension cord x2<em>Review</em></div></div>
+    <div class="card"><div class="h"><b>Overdue returns</b><span>1</span></div>
+      <div class="ln">B00031 · Calculator x1<em style="color:#a32d2d">2 days late</em></div></div>
+  </div>
+  <div class="row" style="grid-template-columns:1fr 1fr">
+    <div class="card"><div class="h"><b>Recent activity</b><span>latest 5</span></div>
+      <div class="ln">New user registered<em>Today</em></div><div class="ln">Item returned<em>Yesterday</em></div></div>
+    <div class="card"><div class="h"><b>Weekly report</b><span>Mon to Sun</span></div>
+      <div style="display:flex;gap:8px"><button type="button">Download CSV</button><button type="button">Print PDF (A4)</button></div></div>
+  </div>
+</div>
+</div>
+<div id="tip" role="tooltip"></div>
+<script>
+var tip=document.getElementById('tip');
+document.addEventListener('mousemove',function(e){var t=e.target.closest&&e.target.closest('[data-tip]');if(!t){tip.style.display='none';return}tip.textContent=t.getAttribute('data-tip');tip.style.display='block';var x=e.clientX+12,y=e.clientY+14;if(x+tip.offsetWidth>innerWidth-8)x=e.clientX-tip.offsetWidth-12;tip.style.left=x+'px';tip.style.top=y+'px'});
+document.addEventListener('mouseout',function(e){if(!e.relatedTarget)tip.style.display='none'});
+var M='#8a1c3c',R='#d9758f',G='#888780',A='#eda100',DAY=864e5;
+function sum(a){return a.reduce(function(s,v){return s+v},0)}
+function iso(d){var m=d.getMonth()+1,x=d.getDate();return d.getFullYear()+'-'+(m<10?'0':'')+m+'-'+(x<10?'0':'')+x}
+function day(s){return new Date(s+'T00:00:00')}
+function fmt(d,o){return d.toLocaleDateString('en',o)}
+var HR={l:['8am','9','10','11','12','1pm','2','3','4','5'],q:[0,1,0,2,1,0,1,0,1,0],a:[0,1,0,1,1,0,0,0,1,0],j:[0,0,0,1,0,0,0,0,0,0],o:[0,0,1,0,0,1,0,1,0,0],x:[0,0,0,0,0,0,1,0,0,0],u:[125,125,125,125,126,126,126,126,126,126]};
+function make(g,f,e){var d={l:[],q:[],a:[],j:[],o:[],x:[],u:[]},st=[],i;
+if(g=='h'){d=JSON.parse(JSON.stringify(HR));d.xt='Hour of day';return d}
+var n,sc,su;
+if(g=='d'){n=Math.round((e-f)/DAY)+1;for(i=0;i<n;i++)st.push(new Date(f.getTime()+i*DAY));sc=1;su=1;d.xt=n<=7?'Day':'Day of month'}
+if(g=='w'){n=Math.ceil((Math.round((e-f)/DAY)+1)/7);for(i=0;i<n;i++)st.push(new Date(f.getTime()+i*7*DAY));sc=5;su=4;d.xt='Week starting'}
+if(g=='mo'){n=(e.getFullYear()-f.getFullYear())*12+e.getMonth()-f.getMonth()+1;for(i=0;i<n;i++)st.push(new Date(f.getFullYear(),f.getMonth()+i,1));sc=22;su=20;d.xt='Month'}
+st.forEach(function(s,i){d.l.push(g=='d'?(n<=7?fmt(s,{weekday:'short'})+' '+s.getDate():String(s.getDate())):g=='w'?fmt(s,{month:'short',day:'numeric'}):fmt(s,{month:'short'}));
+var q=Math.round(sc*(3+((i*5)%6)));d.q.push(q);d.a.push(Math.round(q*.75));d.j.push(Math.round(q*.12));d.o.push(Math.round(q*.65));d.x.push(Math.round(q*.1));d.u.push(Math.max(126-(n-1-i)*su,60))});
+return d}
+function chart(id,H,labels,series,area,yt,xt){var W=300,pl=38,pr=8,pt=8,pb=34,n=labels.length;var mx=0;series.forEach(function(s){mx=Math.max(mx,Math.max.apply(null,s.v))});mx=Math.max(Math.ceil(mx*1.1),1);
+var X=function(i){return n==1?pl+(W-pl-pr)/2:pl+i*(W-pl-pr)/(n-1)},Y=function(v){return pt+(H-pt-pb)*(1-v/mx)};
+var h='<text transform="translate(9,'+((pt+H-pb)/2)+') rotate(-90)" text-anchor="middle" font-size="11" fill="currentColor" fill-opacity="0.75">'+yt+'</text>';
+[0,.5,1].forEach(function(f){var y=Y(mx*f);h+='<line x1="'+pl+'" x2="'+(W-pr)+'" y1="'+y+'" y2="'+y+'" stroke="currentColor" stroke-opacity="0.12"/><text x="'+(pl-4)+'" y="'+(y+4)+'" text-anchor="end" font-size="11" fill="currentColor" fill-opacity="0.55">'+Math.round(mx*f)+'</text>'});
+series.forEach(function(s){var pts=s.v.map(function(v,i){return X(i)+','+Y(v)}).join(' ');
+if(area&&n>1)h+='<polygon points="'+X(0)+','+Y(0)+' '+pts+' '+X(n-1)+','+Y(0)+'" fill="'+s.c+'" fill-opacity="0.12"/>';
+if(n>1)h+='<polyline points="'+pts+'" fill="none" stroke="'+s.c+'" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"'+(s.d?' stroke-dasharray="'+s.d+'"':'')+'/>';
+s.v.forEach(function(v,i){if(n==1||i==n-1)h+='<circle cx="'+X(i)+'" cy="'+Y(v)+'" r="4" fill="'+s.c+'" stroke="var(--surface-2)" stroke-width="2"/>'})});
+var step=n>1?(W-pl-pr)/(n-1):W-pl-pr;
+labels.forEach(function(l,i){var x0=n>1?Math.max(X(i)-step/2,pl):pl,x1=n>1?Math.min(X(i)+step/2,W-pr):W-pr;
+h+='<rect class="hit" x="'+x0+'" y="'+pt+'" width="'+(x1-x0)+'" height="'+(H-pt-pb)+'" data-tip="'+l+' · '+series.map(function(s){return s.n+' '+s.v[i]}).join(' · ')+'"/>'});
+var skip=n>10?Math.ceil(n/10):1;
+labels.forEach(function(l,i){if(i%skip==0||i==n-1)h+='<text x="'+X(i)+'" y="'+(H-19)+'" text-anchor="middle" font-size="11" fill="currentColor" fill-opacity="0.55">'+l+'</text>'});
+h+='<text x="'+((pl+W-pr)/2)+'" y="'+(H-4)+'" text-anchor="middle" font-size="11" fill="currentColor" fill-opacity="0.75">'+xt+'</text>';
+document.getElementById(id).innerHTML=h}
+function ring(parts){var o=25,h='<circle cx="21" cy="21" r="15.9155" fill="none" stroke="var(--bg-neutral)" stroke-width="6"/>';var tot=sum(parts.map(function(p){return p.v}))||1;
+parts.forEach(function(p){var f=p.v/tot*100;if(f>0)h+='<circle data-tip="'+p.n+': '+p.v+' ('+Math.round(f)+'%)" cx="21" cy="21" r="15.9155" fill="none" stroke="'+p.c+'" stroke-width="6" stroke-dasharray="'+Math.max(f-0.8,0.2)+' '+(100-Math.max(f-0.8,0.2))+'" stroke-dashoffset="'+o+'"/>';o-=f});return h}
+function paint(d,title){
+document.querySelectorAll('.per-t').forEach(function(e){e.textContent=title});
+chart('s1',136,d.l,[{v:d.q,c:M,n:'Requested'},{v:d.a,c:R,d:'5 3',n:'Approved'},{v:d.j,c:G,d:'1 3',n:'Rejected'}],false,'Requests',d.xt);
+chart('s2',124,d.l,[{v:d.u,c:M,n:'Total users'}],true,'Total users',d.xt);
+var req=sum(d.q),rj=sum(d.j),cn=Math.round(req*.05),pe=3,ap=2,pk=Math.max(req-rj-cn-pe-ap,0);
+var st=[{n:'Picked up',v:pk,c:M},{n:'Approved',v:ap,c:R},{n:'Pending',v:pe,c:A},{n:'Rejected',v:rj,c:G},{n:'Canceled',v:cn,c:'#c3c2b7'}];
+var tot=sum(st.map(function(p){return p.v}));
+document.getElementById('dn').innerHTML=ring(st)+'<text x="21" y="22.5" text-anchor="middle" font-size="7" fill="currentColor" style="font-weight:500">'+tot+'</text><text x="21" y="28" text-anchor="middle" font-size="3.6" fill="currentColor" fill-opacity="0.6">requests</text>';
+document.getElementById('dl').innerHTML=st.map(function(p){return '<div class="ln" style="border:0;padding:2px 0" data-tip="'+p.n+': '+p.v+' request'+(p.v==1?'':'s')+'"><span><i style="display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px;background:'+p.c+'"></i>'+p.n+'</span><b style="font-weight:500">'+p.v+'</b></div>'}).join('');
+var tt=d.o.map(function(v,i){return v+d.x[i]}),mx=Math.max(Math.max.apply(null,tt),1),h='',hx='',n=d.l.length,skip=n>10?Math.ceil(n/10):1;
+d.l.forEach(function(l,i){h+='<div class="col" data-tip="'+l+': '+tt[i]+' returned ('+d.o[i]+' on time, '+d.x[i]+' late)"><span>'+(n>16?'':tt[i])+'</span>'+(d.x[i]?'<div class="seg" style="height:'+Math.round(d.x[i]/mx*62)+'px;background:'+A+'"></div>':'')+'<div class="seg" style="height:'+Math.round(d.o[i]/mx*62)+'px;background:'+M+'"></div></div>';hx+='<div class="lab">'+(i%skip==0?l:'')+'</div>'});
+document.getElementById('b3').innerHTML=h;document.getElementById('b3x').innerHTML=hx;document.getElementById('b3t').textContent=d.xt;
+var on=sum(d.o),lt=sum(d.x),pc=on+lt?Math.round(on/(on+lt)*100):0;
+document.getElementById('rg').innerHTML=ring([{v:on,c:M,n:'On time'},{v:lt,c:A,n:'Late'}])+'<text x="21" y="24" text-anchor="middle" font-size="8" fill="currentColor" style="font-weight:500">'+pc+'%</text>';
+var b1=Math.round(lt*.5),b2=Math.round(lt*.3),b3=Math.max(lt-b1-b2,0),mm=Math.max(b1,b2,b3,1);
+document.getElementById('lb').innerHTML='<div style="font-size:12px;margin-bottom:4px">'+(on+lt)+' returned, '+on+' on time</div><div class="axh"><span>Days late</span><span>Returns</span></div>'+[['1 day',b1],['2-3 days',b2],['4+ days',b3]].map(function(r){return '<div class="hb" data-tip="'+r[0]+' late: '+r[1]+' return'+(r[1]==1?'':'s')+'" style="grid-template-columns:50px 1fr 16px"><span>'+r[0]+'</span><u><s style="width:'+Math.round(r[1]/mm*100)+'%;background:'+A+'"></s></u><b>'+r[1]+'</b></div>'}).join('')}
+function note(msg,warn){var n=document.getElementById('note');if(!msg){n.style.display='none';return}n.textContent=msg;n.className=warn?'warn':'';n.style.display='block'}
+function run(){var k=document.getElementById('per').value,now=day(iso(new Date())),o={month:'short',day:'numeric'};
+document.getElementById('cr').style.display=k=='c'?'flex':'none';
+if(k=='t'){note('');paint(make('h',now,now),'today, by hour');return}
+if(k=='w'){note('');paint(make('d',new Date(now.getTime()-6*DAY),now),'last 7 days, by day');return}
+if(k=='m'){note('');paint(make('w',new Date(now.getTime()-29*DAY),now),'last 30 days, by week');return}
+if(k=='y'){note('');paint(make('mo',new Date(now.getFullYear(),now.getMonth()-2,1),now),'since launch, by month');return}
+var f=day(document.getElementById('df').value),e=day(document.getElementById('dt').value),n=Math.round((e-f)/DAY)+1;
+if(isNaN(n)){note('Pick both dates.',true);return}
+if(n<1){note('The start date is after the end date.',true);return}
+if(n>366){note('This range is '+n+' days. Choose a range of one year or less. The charts below still show the previous range.',true);return}
+var g=n==1?'h':n<=31?'d':n<=120?'w':'mo',u={h:'by hour',d:'by day',w:'by week',mo:'by month'}[g];
+note('Detected '+u+' for '+n+' day'+(n>1?'s':'')+': '+fmt(f,o)+' to '+fmt(e,o)+'.',false);
+paint(make(g,f,e),fmt(f,o)+' to '+fmt(e,o)+', '+u)}
+var wd=[['Mon',6],['Tue',9],['Wed',7],['Thu',8],['Fri',14],['Sat',3],['Sun',1]];
+document.getElementById('ht').innerHTML=wd.map(function(w){var a=0.1+w[1]/14*0.75,hi=a>0.5;return '<div data-tip="'+w[0]+': '+w[1]+' pickups in the last 30 days" style="background:rgba(138,28,60,'+a.toFixed(2)+')"><b style="color:'+(hi?'#fff':'var(--text-primary)')+'">'+w[1]+'</b><span style="color:'+(hi?'#fff':'var(--text-secondary)')+'">'+w[0]+'</span></div>'}).join('');
+var nowd=new Date();document.getElementById('dt').value=iso(nowd);document.getElementById('dt').max=iso(nowd);document.getElementById('df').max=iso(nowd);document.getElementById('df').value=iso(new Date(nowd.getTime()-6*DAY));
+document.getElementById('per').addEventListener('change',run);
+['df','dt'].forEach(function(i){document.getElementById(i).addEventListener('change',run)});
+run();
+</script>
+</body>
+</html>

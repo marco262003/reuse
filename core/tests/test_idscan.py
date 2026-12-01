@@ -199,19 +199,36 @@ class MappingTests(SimpleTestCase):
         # Without the filter the name guess would take "BATANGAS STATE": all lines are equally tall.
         extraction = mapping.map_fields(lines(
             "BATANGAS STATE", "UNIVERSITY", "The National Engineering University", "www.batstate-u.edu.ph",
-            "DELA CRUZ JUAN SANTOS",
+            "JUAN SANTOS DELA CRUZ",
         ), TEMPLATE)
-        self.assertEqual(values(extraction), {"last_name": "Dela Cruz", "first_name": "Juan", "middle_name": "S"})
+        self.assertEqual(values(extraction), {"last_name": "Dela Cruz", "first_name": "Juan Santos"})
 
     def test_surname_on_its_own_line(self):
         extraction = mapping.map_fields(lines("DELA CRUZ,", "JUAN SANTOS", "SR-CODE 21-12345"), TEMPLATE)
         self.assertEqual(extraction.raw_name, "DELA CRUZ, JUAN SANTOS")
         self.assertEqual(values(extraction)["last_name"], "Dela Cruz")
 
-    def test_lost_comma_keeps_surname_first_but_is_marked(self):
-        extraction = mapping.map_fields(lines("BATANGAS STATE UNIVERSITY", "DELA CRUZ JUAN SANTOS"), TEMPLATE)
-        self.assertEqual(values(extraction), {"last_name": "Dela Cruz", "first_name": "Juan", "middle_name": "S"})
+    def test_one_line_without_a_comma_is_read_given_names_first_and_marked(self):
+        extraction = mapping.map_fields(lines("BATANGAS STATE UNIVERSITY", "Kiel Godwin A. Nuñez"), TEMPLATE)
+        self.assertEqual(values(extraction), {"first_name": "Kiel Godwin", "middle_name": "A", "last_name": "Nuñez"})
         self.assertTrue(extraction.name_low_confidence)
+
+    def test_bsu_two_line_name_with_a_middle_initial(self):
+        extraction = mapping.map_fields(lines("BATANGAS STATE UNIVERSITY", "Kiel Godwin A.", "Nuñez", "21-12345"), TEMPLATE)
+        self.assertEqual(values(extraction), {
+            "first_name": "Kiel Godwin", "middle_name": "A", "last_name": "Nuñez", "student_id_number": "21-12345",
+        })
+        self.assertFalse(extraction.name_low_confidence)
+
+    def test_bsu_two_line_name_without_a_middle_initial(self):
+        extraction = mapping.map_fields(lines("Kiel Godwin", "Nuñez", "21-12345"), TEMPLATE)
+        self.assertEqual(values(extraction), {"first_name": "Kiel Godwin", "last_name": "Nuñez", "student_id_number": "21-12345"})
+        self.assertFalse(extraction.name_low_confidence)
+
+    def test_a_line_below_a_one_line_name_is_not_taken_for_the_surname(self):
+        for below in ("BS Computer Science", "STUDENT", "College of Engineering"):
+            extraction = mapping.map_fields(lines("Kiel Godwin Nuñez", below), TEMPLATE)
+            self.assertEqual(values(extraction), {"first_name": "Kiel Godwin", "last_name": "Nuñez"}, below)
 
     def test_nothing_readable_gives_nothing(self):
         for text in ([], lines("BATANGAS STATE UNIVERSITY", "STUDENT"), lines("12345", "@@@", "Email: a@b.ph")):

@@ -1,0 +1,22 @@
+{% extends "admin/base.html" %}
+{% load static %}
+{# Django's built-in admin (/admin/) in the REUSE look. Design only: every admin page, action and URL is unchanged. #}
+
+{% block title %}{% if subtitle %}{{ subtitle }} | {% endif %}{{ title }} | REUSE Admin{% endblock %}
+
+{# REUSE has no dark theme, so the admin stays light like the rest of the system. #}
+{% block dark-mode-vars %}{% endblock %}
+
+{% block extrastyle %}{{ block.super }}
+<link rel="icon" type="image/png" href="{% static 'img/reuse-logo-maroon.png' %}">
+<link rel="stylesheet" href="{% static 'css/django_admin.css' %}">
+{% endblock %}
+
+{% block branding %}
+<a class="reuse-brand" href="{% url 'admin:index' %}">
+  <img src="{% static 'img/reuse-logo-maroon.png' %}" alt="REUSE logo">
+  <span class="reuse-brandtext">REUSE<small>RECORDS ADMINISTRATION</small></span>
+</a>
+{% endblock %}
+
+{% block nav-global %}{% endblock %}

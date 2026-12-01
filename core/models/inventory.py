@@ -23,11 +23,9 @@ class Condition(models.TextChoices):
 
 
 class ItemQuerySet(models.QuerySet):
-    def with_available(self):
-        return self.annotate(avail=F("total_qty") - F("reserved_qty") - F("borrowed_qty") - F("repair_qty"))
-
     def available(self):
-        return self.filter(is_active=True).with_available().filter(avail__gt=0)
+        """Items with at least one unit that can be booked for some dates (not all under repair)."""
+        return self.filter(is_active=True, total_qty__gt=F("repair_qty"))
 
 
 class Item(models.Model):
@@ -41,7 +39,7 @@ class Item(models.Model):
 
     # One inventory, shared by the user side and the admin side.
     total_qty = models.PositiveIntegerField(default=1)
-    reserved_qty = models.PositiveIntegerField(default=0)    # approved, not yet picked up
+    reserved_qty = models.PositiveIntegerField(default=0)    # approved, not yet picked up (any dates, so may exceed what is on hand)
     borrowed_qty = models.PositiveIntegerField(default=0)    # picked up, not yet returned
     repair_qty = models.PositiveIntegerField(default=0)      # under repair
 
@@ -55,8 +53,8 @@ class Item(models.Model):
         ordering = ["name"]
         constraints = [
             models.CheckConstraint(
-                condition=Q(total_qty__gte=F("reserved_qty") + F("borrowed_qty") + F("repair_qty")),
-                name="item_units_never_exceed_total",
+                condition=Q(total_qty__gte=F("borrowed_qty") + F("repair_qty")),
+                name="item_units_on_hand_never_exceed_total",
             )
         ]
 
@@ -64,8 +62,8 @@ class Item(models.Model):
         return self.name
 
     def clean(self):
-        if self.reserved_qty + self.borrowed_qty + self.repair_qty > self.total_qty:
-            raise ValidationError("Reserved + borrowed + under-repair units cannot exceed the total quantity.")
+        if self.borrowed_qty + self.repair_qty > self.total_qty:
+            raise ValidationError("Borrowed + under-repair units cannot exceed the total quantity.")
 
     @property
     def available_qty(self):

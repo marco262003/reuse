@@ -2,6 +2,7 @@
 
 Run with:  python manage.py test core.tests_analytics
 """
+import re
 from datetime import timedelta
 
 from django.test import TestCase
@@ -124,7 +125,7 @@ class TrendAndOutlookTests(TestCase):
         for _ in range(3):
             borrow(self.user, other, NOW - timedelta(days=2), NOW + timedelta(days=1))
         borrow(self.user, self.item, NOW - timedelta(days=2), NOW + timedelta(days=1), qty=2)
-        top = analytics.top_items(now=NOW)
+        top = analytics.top_items(NOW - timedelta(days=90), NOW + timedelta(days=1))
         self.assertEqual([(t["name"], t["times"], t["pct"]) for t in top], [("HDMI Cable", 3, 100), ("Projector", 1, 33)])
         self.assertEqual(top[1]["units"], 2)
 
@@ -139,7 +140,7 @@ class ReturnTimesAndRiskTests(TestCase):
         for late_by in (timedelta(hours=-2), timedelta(0), timedelta(hours=5), timedelta(days=2, hours=1), timedelta(days=10)):
             borrow(user, self.item, due - timedelta(days=1), due, returned=due + late_by)
         borrow(user, self.item, NOW - timedelta(days=3), NOW - timedelta(days=1))  # still out and overdue
-        result = analytics.return_histogram(now=NOW)
+        result = analytics.return_histogram(NOW - timedelta(days=180), NOW + timedelta(days=1), now=NOW)
         self.assertEqual([b["count"] for b in result["buckets"]], [2, 1, 1, 0, 1])
         self.assertEqual(result["on_time_rate"], 40)
         self.assertEqual(result["still_overdue"], 1)
@@ -222,24 +223,147 @@ class UserHintsTests(TestCase):
         self.assertTrue(res["has_any_request"])
 
 
-class AnalyticsPageTests(TestCase):
-    def test_staff_sees_page_and_others_are_sent_away(self):
-        user = make_user()
-        item = Item.objects.create(name="Projector", category="av", total_qty=3)
+class UnifiedDashboardTests(TestCase):
+    def setUp(self):
+        self.user = make_user()
+        self.item = Item.objects.create(name="Projector", category="av", total_qty=3)
+        self.admin = User.objects.create_superuser("admin@reuse.local", "Admin@12345", first_name="Admin", last_name="User")
         for week in range(6):
             picked = NOW - timedelta(weeks=week, hours=1)
-            borrow(user, item, picked, picked + timedelta(days=1), returned=picked + timedelta(days=2))
-        self.client.force_login(user)
-        self.assertEqual(self.client.get("/admin-dashboard/analytics/").status_code, 302)
+            borrow(self.user, self.item, picked, picked + timedelta(days=1), returned=picked + timedelta(days=2))
 
-        admin = User.objects.create_superuser("admin@reuse.local", "Admin@12345", first_name="Admin", last_name="User")
-        self.client.force_login(admin)
-        res = self.client.get("/admin-dashboard/analytics/")
+    def request(self, status):
+        return BorrowRequest.objects.create(
+            request_id=next_public_id("R"), user=self.user, item=self.item, quantity=1,
+            borrow_at=NOW, return_at=NOW + timedelta(days=1), reason="class_activity", status=status,
+        )
+
+    def test_staff_see_one_page_with_the_dashboard_and_all_of_the_analytics(self):
+        self.client.force_login(self.user)
+        self.assertEqual(self.client.get("/admin-dashboard/").status_code, 302)
+        self.client.force_login(self.admin)
+        res = self.client.get("/admin-dashboard/")
         self.assertEqual(res.status_code, 200)
-        for text in ("Weekly Pickups and Forecast", "Stock Outlook", "Overdue Risk", "Most Borrowed Items", "Return Times", "data-forecast"):
+        for text in ("Weekly Pickups and Forecast", "Stock Outlook", "Overdue Risk", "Most Borrowed Items", "Return Times",
+                     "Borrowings by Purpose", "Borrowings by Category", "data-forecast",
+                     "Request Outcomes", "Inventory Snapshot", "Recent Borrowing Requests", "Overdue Returns"):
             self.assertContains(res, text)
-        dash = self.client.get("/admin-dashboard/")
-        self.assertEqual(dash.status_code, 200)
-        self.assertContains(dash, "Open analytics")
-        self.assertEqual(dash.context["borrowed_units"], 0)
-        self.assertEqual(dash.context["available_units"], 3)
+        for text in ("Open analytics", 'title="Analytics"', "Recommended Actions", "Borrowing Activity"):
+            self.assertNotContains(res, text)
+        self.assertEqual((res.context["borrowed_units"], res.context["available_units"]), (0, 3))
+
+    def test_exactly_six_cards_in_the_agreed_order(self):
+        self.client.force_login(self.admin)
+        html = self.client.get("/admin-dashboard/").content.decode()
+        labels = ["Total Users", "Available Units", "Pending", "Ready for Pick Up", "Active Borrowing", "Overdue"]
+        self.assertEqual(html.count('class="stat"'), 6)
+        self.assertEqual(re.findall(r'class="stathead">([^<]+)<', html), labels)
+
+    def test_the_cards_show_real_counts(self):
+        self.request(RequestStatus.PENDING)
+        self.request(RequestStatus.APPROVED)
+        self.request(RequestStatus.REJECTED)  # counts in no card
+        borrow(self.user, self.item, NOW - timedelta(days=3), NOW - timedelta(days=1))  # still out and overdue
+        self.client.force_login(self.admin)
+        ctx = self.client.get("/admin-dashboard/").context
+        self.assertEqual(
+            (ctx["total_users"], ctx["pending_requests"], ctx["ready_for_pickup"], ctx["active_borrowings"], ctx["overdue_returns"]),
+            (1, 1, 1, 1, 1),  # the admin is not counted as a user
+        )
+
+    def test_due_today_and_tomorrow_stay_on_the_active_borrowing_card(self):
+        self.client.force_login(self.admin)
+        res = self.client.get("/admin-dashboard/")
+        self.assertContains(res, "due today")
+        self.assertIn("due_today", res.context)
+
+    def test_the_old_analytics_address_redirects_and_keeps_the_range(self):
+        self.client.force_login(self.admin)
+        self.assertRedirects(self.client.get("/admin-dashboard/analytics/?range=week"), "/admin-dashboard/?range=week")
+
+    def test_the_range_still_filters_and_the_date_fields_show_only_for_the_custom_range(self):
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get("/admin-dashboard/"), "data-custom hidden")
+        custom = self.client.get("/admin-dashboard/?range=custom&start=2026-11-10&end=2026-11-12")
+        self.assertEqual(custom.context["period"]["key"], "custom")
+        self.assertNotContains(custom, "data-custom hidden")
+
+    def test_request_outcomes_is_a_bar_and_a_list_not_a_donut(self):
+        self.request(RequestStatus.PENDING)
+        self.client.force_login(self.admin)
+        res = self.client.get("/admin-dashboard/")
+        self.assertNotContains(res, "donut")
+        self.assertContains(res, 'class="outbar"')
+        pending = next(r for r in res.context["request_summary"] if r["value"] == "pending")
+        self.assertEqual((res.context["request_total"], pending["count"], pending["pct"]), (7, 1, 14))
+
+    def test_the_overdue_sentence_under_return_times_is_gone_but_the_numbers_stay(self):
+        borrow(self.user, self.item, NOW - timedelta(days=3), NOW - timedelta(days=1))  # still out and overdue
+        self.client.force_login(self.admin)
+        res = self.client.get(f"/admin-dashboard/?range=custom&start={timezone.localdate() - timedelta(days=60)}&end={timezone.localdate()}")
+        self.assertContains(res, "returned on time")
+        self.assertNotContains(res, "overdue and not back yet")
+        self.assertEqual(res.context["overdue_returns"], 1)
+
+    def test_the_period_is_named_once_in_the_filter_bar(self):
+        self.client.force_login(self.admin)
+        res = self.client.get("/admin-dashboard/?range=custom&start=2026-11-10&end=2026-11-12")
+        self.assertContains(res, "Nov 10, 2026 – Nov 12, 2026", count=1)
+        self.assertContains(res, "Showing")
+        self.assertNotContains(res, "Historical panels below")
+
+    def test_stock_outlook_and_overdue_risk_stay_side_by_side_after_the_weekly_chart(self):
+        self.client.force_login(self.admin)
+        html = self.client.get("/admin-dashboard/").content.decode()
+        order = [html.index(t) for t in ('id="h-trend"', 'id="h-outlook"', 'id="h-risk"', 'id="range"')]
+        self.assertEqual(order, sorted(order))
+        row = html[html.rindex('<div class="grid2">', 0, order[1]):order[3]]  # the one row that holds both panels
+        self.assertIn('id="h-outlook"', row)
+        self.assertIn('id="h-risk"', row)
+
+    def test_the_top_has_two_balanced_columns(self):
+        self.client.force_login(self.admin)
+        html = self.client.get("/admin-dashboard/").content.decode()
+        stacks = [m.start() for m in re.finditer('class="stack"', html)]
+        self.assertEqual(len(stacks), 2)
+        order = [stacks[0], html.index('id="h-recent"'), html.index('id="h-outcomes"'), stacks[1],
+                 html.index('id="h-overdue"'), html.index('id="h-inventory"'), html.index('id="h-trend"')]
+        self.assertEqual(order, sorted(order))
+        self.assertIn('class="dash"', html)
+
+    def test_list_rows_open_their_record_so_the_top_lists_have_no_view_buttons(self):
+        self.request(RequestStatus.PENDING)
+        self.client.force_login(self.admin)
+        res = self.client.get("/admin-dashboard/")
+        top = res.content.decode().split('id="h-trend"')[0]
+        self.assertNotIn(">View</a>", top)
+        self.assertContains(res, 'class="suggestion rowlink"')
+
+    def test_out_of_stock_is_a_compact_list_with_short_reasons_and_dates(self):
+        due = NOW + timedelta(days=3)
+        camera = Item.objects.create(name="Digital Camera with Tripod Set", category="av", total_qty=1, borrowed_qty=1)
+        borrow(self.user, camera, NOW - timedelta(days=1), due)
+        Item.objects.create(name="Wireless Presenter", category="av", total_qty=1, repair_qty=1)
+        self.client.force_login(self.admin)
+        res = self.client.get("/admin-dashboard/")
+        self.assertContains(res, 'class="oos-row"', count=2)
+        self.assertContains(res, '<span class="chip">Borrowed</span>')
+        self.assertContains(res, '<span class="chip is-repair">Repair</span>')
+        local = timezone.localtime(due)
+        self.assertContains(res, f"Back {local:%b} {local.day}")
+        self.assertNotContains(res, "next back")
+        self.assertNotContains(res, "Currently Borrowed")
+
+    def test_return_time_labels_are_short_and_the_column_is_named_once(self):
+        today = timezone.localdate()
+        self.client.force_login(self.admin)
+        res = self.client.get(f"/admin-dashboard/?range=custom&start={today - timedelta(days=60)}&end={today}")
+        for label in ("On time", "1 day", "2–3 days", "4–7 days", "8+ days", "Days late"):
+            self.assertContains(res, label)
+        self.assertNotContains(res, "Over a week late</span>")
+
+    def test_bar_lists_name_their_columns_once_and_mute_empty_rows(self):
+        self.client.force_login(self.admin)
+        res = self.client.get("/admin-dashboard/")
+        self.assertContains(res, "Borrowings · Units", count=3)
+        self.assertContains(res, "is-zero")

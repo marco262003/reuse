@@ -38,7 +38,8 @@ Only the frontend changed: no models, migrations, views, URLs, API endpoints or 
 | User management, add user, user detail | User Management (detail page adapted with panels) |
 | Admin notifications | Not in the design; adapted as a table page |
 
-Analytics now exists at `/admin-dashboard/analytics/` (`core/logic/analytics.py`, `templates/admin/analytics.html`):
-weekly pickups with a 4-week forecast, stock outlook, overdue risk, most borrowed items and return times.
+Analytics is part of the Dashboard at `/admin-dashboard/` (`core/logic/analytics.py`, `templates/admin/dashboard.html`), below the six summary cards:
+weekly pickups with a 4-week forecast, stock outlook, overdue risk, and the date-filtered most borrowed items, return times, purposes and categories.
+The old `/admin-dashboard/analytics/` address redirects to the Dashboard and keeps its `?range=` choice.
 Design screens with no backend yet (Reports, System Settings) were not added.
 The Django built-in admin (`/admin/`) keeps Django's own look.

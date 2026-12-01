@@ -6,7 +6,7 @@
   <title>{% block title %}{{ admin_title }}{% endblock %} | REUSE Admin</title>
   <link rel="icon" type="image/png" href="{% static 'img/reuse-logo-maroon.png' %}">
   <link rel="stylesheet" href="{% static 'css/style.css' %}">
-  {% include "partials/sidebar_state.html" %}
+  {% include "partials/sidebar_state.html" with remember_narrow=True %}
 </head>
 {% with url_name=request.resolver_match.url_name %}
 <body class="admin">
@@ -21,7 +21,6 @@
         <div class="navgroup">
           <div class="navlabel">OVERVIEW</div>
           <a class="navitem {% if url_name == 'staff_dashboard' %}active{% endif %}" href="{% url 'staff_dashboard' %}" title="Dashboard"><span class="navicon">{% include "partials/icon.html" with name="dashboard" %}</span><span class="txt">Dashboard</span></a>
-          <a class="navitem {% if url_name == 'staff_analytics' %}active{% endif %}" href="{% url 'staff_analytics' %}" title="Analytics"><span class="navicon">{% include "partials/icon.html" with name="analytics" %}</span><span class="txt">Analytics</span></a>
           <a class="navitem {% if url_name == 'staff_notifications' %}active{% endif %}" href="{% url 'staff_notifications' %}" title="Notifications"><span class="navicon">{% include "partials/icon.html" with name="bell" %}</span><span class="txt">Notifications</span>{% if unread_notifications %}<span class="navbadge">{{ unread_notifications }}</span>{% endif %}</a>
         </div>
         <div class="navgroup">
@@ -31,6 +30,11 @@
           <a class="navitem {% if url_name == 'staff_requests' or url_name == 'staff_request_action' %}active{% endif %}" href="{% url 'staff_requests' %}" title="Borrow Requests"><span class="navicon">{% include "partials/icon.html" with name="requests" %}</span><span class="txt">Borrow Requests</span>{% if pending_requests %}<span class="navbadge">{{ pending_requests }}</span>{% endif %}</a>
           <a class="navitem {% if url_name == 'staff_borrowings' %}active{% endif %}" href="{% url 'staff_borrowings' %}" title="Active Borrowings"><span class="navicon">{% include "partials/icon.html" with name="borrow" %}</span><span class="txt">Active Borrowings</span></a>
           <a class="navitem {% if url_name == 'staff_returns' or url_name == 'staff_return_action' %}active{% endif %}" href="{% url 'staff_returns' %}" title="Returns &amp; Records"><span class="navicon">{% include "partials/icon.html" with name="returns" %}</span><span class="txt">Returns &amp; Records</span></a>
+        </div>
+        <div class="navgroup">
+          <div class="navlabel">RECORDS</div>
+          <a class="navitem {% if url_name == 'staff_audit_logs' %}active{% endif %}" href="{% url 'staff_audit_logs' %}" title="Audit Logs"><span class="navicon">{% include "partials/icon.html" with name="history" %}</span><span class="txt">Audit Logs</span></a>
+          <a class="navitem {% if url_name == 'staff_sent_messages' %}active{% endif %}" href="{% url 'staff_sent_messages' %}" title="Sent Messages"><span class="navicon">{% include "partials/icon.html" with name="report" %}</span><span class="txt">Sent Messages</span></a>
         </div>
         <div class="navgroup">
           <div class="navlabel">ACCOUNT</div>
@@ -49,7 +53,7 @@
         <div class="topright">
           <a class="iconbutton {% if url_name == 'staff_notifications' %}is-active{% endif %}" href="{% url 'staff_notifications' %}" title="Notifications" aria-label="Notifications{% if unread_notifications %}, {{ unread_notifications }} unread{% endif %}">{% include "partials/icon.html" with name="bell" %}{% if unread_notifications %}<span class="ping"></span>{% endif %}</a>
           <span class="rolepill">ADMIN</span>
-          <a class="switchrole" href="{% url 'dashboard' %}" title="Use REUSE as a borrower">User View</a>          <span title="{{ admin_user.email }}">{% include "partials/avatar.html" with u=admin_user %}</span>
+          <span title="{{ admin_user.email }}">{% include "partials/avatar.html" with u=admin_user %}</span>
         </div>
       </header>
 

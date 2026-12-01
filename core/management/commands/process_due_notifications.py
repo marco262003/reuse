@@ -1,13 +1,16 @@
 """
-Run every 10-15 minutes (cron / Task Scheduler):
+Run every 5 minutes (cron / Task Scheduler), so the 30-minute warning and the 1-hour notice go out on time:
 
     python manage.py process_due_notifications
 
-Creates "due soon" and "overdue" notifications (once each), closes requests whose
-borrow time passed more than PICKUP_GRACE_HOURS ago (so reserved units go back into
-stock), retries email/SMS deliveries that failed or were never sent, and removes sign-ups that were never finished.
+Creates "due soon" notifications, the overdue warning (OVERDUE_WARNING_MINUTES late) and the
+borrowing-block notice (OVERDUE_PENALTY_MINUTES late), each once per borrowing, expires pending requests
+whose borrow time has passed and cancels reservations not picked up PICKUP_GRACE_HOURS
+after it (so reserved units go back into stock), retries email/SMS deliveries that failed or were never sent, and removes sign-ups that were never finished.
 """
 from datetime import timedelta
+from urllib.error import HTTPError
+from urllib.request import urlopen
 
 from django.conf import settings
 from django.core.management.base import BaseCommand
@@ -20,10 +23,26 @@ from core.logic.registration import purge_expired_drafts
 from core.logic.borrowing import expire_stale_requests
 
 
+def site_is_up():
+    try:
+        urlopen(settings.SITE_URL, timeout=3)
+    except HTTPError as exc:
+        # ngrok answers "endpoint offline" itself when nothing runs behind the tunnel.
+        return "ngrok-error-code" not in exc.headers
+    except OSError:
+        return False
+    return True
+
+
 class Command(BaseCommand):
     help = "Create due-soon / overdue notifications and retry failed deliveries."
 
     def handle(self, *args, **options):
+        # Only act while the site answers, so a stopped server never sends real email/SMS.
+        # NOTIFY_IN_BACKGROUND is False under `manage.py test`, which skips the check.
+        if settings.NOTIFY_IN_BACKGROUND and not site_is_up():
+            self.stdout.write("Server is not running; nothing sent.")
+            return
         # No page waits here, and a background send would be cut off when this process exits.
         settings.NOTIFY_IN_BACKGROUND = False
         now = timezone.now()
@@ -36,14 +55,26 @@ class Command(BaseCommand):
                 f"{declined} unreviewed request(s) closed, {released} unclaimed reservation(s) released."
             )
 
+        warn_after = timedelta(minutes=settings.OVERDUE_WARNING_MINUTES)
+        penalty_after = timedelta(minutes=settings.OVERDUE_PENALTY_MINUTES)
         active = Borrowing.objects.filter(status=BorrowingStatus.ACTIVE).select_related("user", "item")
         for b in active:
-            if b.due_at <= now:
+            if b.due_at + warn_after <= now:
+                # Warning only; the block itself is checked live (overdue_loan), not set here.
                 note = create_notification(
                     b.user, NotificationType.OVERDUE,
-                    f"{b.item.name} is overdue. Please return it as soon as possible.",
+                    f"{b.item.name} is overdue. Please return it within 30 minutes to avoid a borrowing block.",
                     borrowing=b, dedupe_key=f"overdue:{b.pk}",
                 )
+                if b.due_at + penalty_after <= now:
+                    penalty = create_notification(
+                        b.user, NotificationType.OVERDUE,
+                        f"{b.item.name} is now 1 hour overdue. You can't request new items until it is returned and confirmed.",
+                        borrowing=b, dedupe_key=f"penalty:{b.pk}",
+                    )
+                    created += 1 if penalty else 0
+            elif b.due_at <= now:
+                continue  # grace period: nothing until the warning time
             elif b.due_at <= soon:
                 due_text = timezone.localtime(b.due_at).strftime("%B %d, %Y at %I:%M %p")
                 note = create_notification(

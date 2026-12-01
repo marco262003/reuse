@@ -1,10 +1,10 @@
 /* App shell shared by the user and admin sides: sidebar collapse, and links that open a collapsible form. */
 (function () {
-  // partials/sidebar_state.html sets the starting state before the page is drawn; this keeps the button in step.
-  const KEY = "reuse.sidebar";
+  // js/shared/sidebar_state.js sets the starting state before the page is drawn; this keeps the button in step.
+  const state = window.reuseSidebar;
   const root = document.documentElement;
   const toggle = document.getElementById("collapse");
-  const narrow = matchMedia("(max-width: 650px)"); // same breakpoint as style.css
+  const narrow = state && matchMedia(state.NARROW);
 
   function setCollapsed(on) {
     root.classList.toggle("collapsed", on);
@@ -13,14 +13,17 @@
     toggle.title = on ? "Expand sidebar" : "Collapse sidebar";
   }
 
-  if (toggle) {
+  if (toggle && state) {
     setCollapsed(root.classList.contains("collapsed"));
     toggle.addEventListener("click", () => {
       const on = !root.classList.contains("collapsed");
       setCollapsed(on);
-      if (narrow.matches) return; // opening it on a narrow window is temporary
-      try { localStorage.setItem(KEY, on ? "collapsed" : "open"); } catch (e) { /* storage unavailable */ }
+      if (!state.remembers(narrow.matches, state.rememberNarrow)) return; // user side: opening on a narrow window is temporary
+      try { localStorage.setItem(state.KEY, on ? "collapsed" : "open"); } catch (e) { /* storage unavailable */ }
     });
+    // Back/Forward can show a page kept from earlier, as it was then; another tab may have changed the choice since.
+    window.addEventListener("pageshow", (e) => { if (e.persisted) setCollapsed(state.wanted()); });
+    window.addEventListener("storage", (e) => { if (e.key === state.KEY) setCollapsed(state.wanted()); });
   }
 
   // <a href="#id" data-open-details> opens the <details id="id"> it points at (also on page load via the hash).

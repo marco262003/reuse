@@ -23,7 +23,8 @@ urlpatterns = [
 
     # --- Custom Admin Dashboard --------------------------------------------
     path("admin-dashboard/", staff_pages.dashboard, name="staff_dashboard"),
-    path("admin-dashboard/analytics/", staff_pages.analytics_page, name="staff_analytics"),
+    # Analytics is part of the Dashboard now; old bookmarks and their ?range= keep working.
+    path("admin-dashboard/analytics/", RedirectView.as_view(pattern_name="staff_dashboard", permanent=False, query_string=True)),
     path("admin-dashboard/items/", staff_pages.items, name="staff_items"),
     path("admin-dashboard/items/save/", staff_pages.item_save, name="staff_item_save"),
     path(
@@ -39,6 +40,8 @@ urlpatterns = [
     ),
     path("admin-dashboard/borrowings/", staff_pages.borrowings, name="staff_borrowings"),
     path("admin-dashboard/returns/", staff_pages.return_management, name="staff_returns"),
+    path("admin-dashboard/audit-logs/", staff_pages.audit_logs, name="staff_audit_logs"),
+    path("admin-dashboard/sent-messages/", staff_pages.sent_messages, name="staff_sent_messages"),
     path(
         "admin-dashboard/borrowings/<int:borrowing_id>/return/",
         staff_pages.return_action,
@@ -90,6 +93,7 @@ urlpatterns = [
     path("api/items/", api_data.items_list),
     path("api/items/<int:item_id>/", api_data.item_detail),
     path("api/items/<int:item_id>/subscribe/", api_data.item_subscribe),
+    path("api/items/<int:item_id>/bookings/", api_data.item_bookings),
     path("api/requests/", api_data.requests_collection),
     path("api/requests/<str:request_id>/", api_data.request_detail),
     path("api/requests/<str:request_id>/cancel/", api_data.request_cancel),

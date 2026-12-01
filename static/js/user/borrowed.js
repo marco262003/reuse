@@ -6,7 +6,7 @@
   const params = new URLSearchParams(location.search);
 
   const when = (iso) => iso ? `<span class="cell-stack">${fmt.date(iso)}<span class="cell-sub">${fmt.time(iso)}</span></span>` : "–";
-  const resource = (rec) => `<span class="item-cell"><img src="${esc(rec.item.image_url || R.placeholder)}" alt=""><span><strong>${esc(rec.item.name)}</strong><span class="cell-sub">Qty ${rec.quantity} · ${esc(rec.return_area)}</span></span></span>`;
+  const resource = (rec) => `<span class="item-cell"><img src="${esc(rec.item.image_url || R.placeholder)}" alt=""><span><strong>${esc(rec.item.name)}</strong><span class="cell-sub">Qty ${rec.quantity}${rec.returned_qty && rec.returned_qty < rec.quantity ? ` · ${rec.returned_qty} returned` : ""} ·${esc(rec.return_area)}</span></span></span>`;
   const viewBtn = (rec) => `<button type="button" class="btn secondary btn-sm" data-kind="${esc(rec.kind)}" data-id="${esc(rec.id)}">View Details</button>`;
   const head = (cols) => `<thead><tr>${cols.map((c) => `<th scope="col">${c}</th>`).join("")}</tr></thead>`;
 

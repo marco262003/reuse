@@ -98,14 +98,17 @@ def _display(words):
     return " ".join(shown)
 
 
-def _first_and_initial(given):
+def _first_and_initial(given, printed_only=False):
     """
     Given names -> (first name words, [middle initial]). The middle name is the last word, with
     any particles before it (DELA CRUZ gives "D"); the words before it are the first name, so
     "ANA MARIE D." is first name "Ana Marie", initial "D".
+    printed_only: only a single letter ("A.") is a middle initial; no initial means all of it is the first name.
     """
     if len(given) < 2:
         return given, []
+    if printed_only:
+        return (given[:-1], [given[-1].upper()]) if len(given[-1]) == 1 else (given, [])
     start = len(given) - 1
     while start > 1 and given[start - 1].upper() in SURNAME_PARTICLES:
         start -= 1
@@ -132,11 +135,21 @@ def _split_given_first(words):
         start -= 1
     if len(words) < 2:
         start = len(words)
-    first, initial = _first_and_initial(words[:start])
+    first, initial = _first_and_initial(words[:start], printed_only=True)
     return {
         "first_name": (first, GUESS),
         "middle_name": (initial, GUESS),
         "last_name": (words[start:], GUESS),
+    }
+
+
+def _split_two_line(words, surname):
+    """The card's first line is the given names (and an initial); the line below is the surname."""
+    first, initial = _first_and_initial(words, printed_only=True)
+    return {
+        "first_name": (first, SURE if initial else 0.8),
+        "middle_name": (initial, SURE),
+        "last_name": (surname, SURE),
     }
 
 
@@ -152,17 +165,22 @@ def _split_surname_first(words):
     }
 
 
-def parse_name(raw, name_format=AUTO, ocr_confidence=1.0):
+def parse_name(raw, name_format=AUTO, ocr_confidence=1.0, surname_line=""):
     """
     name_format is what the card's template says to expect. COMMA means the surname comes
     first; if OCR lost the comma the split is still surname-first, but marked as a guess.
+    surname_line: the card printed the surname on its own line below `raw`; it is the last name.
     Parts that were not found are left out, never returned as "" or a placeholder.
     """
     text = _normalize(raw)
     tokens, suffix = _take_suffix(text.split())
     body = " ".join(tokens).strip(" ,")
 
-    if "," in body:
+    if surname_line:
+        surname_tokens, surname_suffix = _take_suffix(_normalize(surname_line).split())
+        suffix = suffix or surname_suffix
+        found, split = NO_COMMA, _split_two_line(_words(body), _words(" ".join(surname_tokens)))
+    elif "," in body:
         found, split = COMMA, _split_comma(body)
     elif name_format == COMMA:
         found, split = NO_COMMA, _split_surname_first(_words(body))

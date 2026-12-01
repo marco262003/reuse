@@ -11,12 +11,13 @@ from core.logic import alerts
 from core.logic.accounts import VERIFY_SALT, make_verify_token, read_verify_token
 from core.logic.borrowing import approve_request, confirm_pickup, confirm_return
 from core.models import (
-    AuditLog, Borrowing, BorrowingStatus, BorrowRequest, Category, Item, ItemSubscription, Notification, NotificationType, User,
+    AuditLog, Borrowing, BorrowingStatus, BorrowRequest, Category, Delivery, Item, ItemSubscription, Notification, NotificationType, User,
 )
 
-STAFF_PAGES = ["/admin-dashboard/", "/admin-dashboard/analytics/", "/admin-dashboard/items/",
+STAFF_PAGES = ["/admin-dashboard/", "/admin-dashboard/items/",
                "/admin-dashboard/requests/", "/admin-dashboard/borrowings/", "/admin-dashboard/returns/",
-               "/admin-dashboard/users/", "/admin-dashboard/users/new/", "/admin-dashboard/notifications/"]
+               "/admin-dashboard/users/", "/admin-dashboard/users/new/", "/admin-dashboard/notifications/",
+               "/admin-dashboard/audit-logs/", "/admin-dashboard/sent-messages/"]
 
 
 def make_request(user, item, *, status="pending", created_ago=None, by=None):
@@ -356,3 +357,94 @@ class ReviewFixTests(StaffCase):
         self.assertEqual(archive_item(self.item.pk, self.boss), (1, 0))
         self.assertEqual(archive_item(self.item.pk, self.boss), (0, 0))
         self.assertEqual(AuditLog.objects.filter(action="item_archived").count(), 1)
+
+
+class AuditLogsPageTests(StaffCase):
+    URL = "/admin-dashboard/audit-logs/"
+
+    def test_lists_actions_newest_first_in_plain_words(self):
+        AuditLog.objects.create(actor=self.boss, action="request_approved", target_type="BorrowRequest",
+                                target_id="R00001", details={"approval_id": "A00001"})
+        AuditLog.objects.create(actor=None, action="request_expired", target_type="BorrowRequest", target_id="R00002")
+        page = self.client.get(self.URL)
+        self.assertContains(page, "Request approved")
+        self.assertContains(page, "approval_id: A00001")
+        self.assertContains(page, "<td>System</td>")  # the sidebar already says "System Administrator"
+        html = page.content.decode()
+        self.assertLess(html.index("R00002"), html.index("R00001"))
+
+    def test_search_and_area_filter(self):
+        AuditLog.objects.create(actor=self.boss, action="item_created", target_type="Item", target_id="7")
+        AuditLog.objects.create(actor=self.juan, action="request_created", target_type="BorrowRequest", target_id="R00009")
+        self.assertNotContains(self.client.get(self.URL + "?q=R00009"), "Item created")
+        self.assertContains(self.client.get(self.URL + "?q=juan"), "R00009")
+        self.assertContains(self.client.get(self.URL + "?q=Cruz"), "R00009")
+        page = self.client.get(self.URL + "?area=Item")
+        self.assertContains(page, "Item created")
+        self.assertNotContains(page, "R00009")
+
+    def test_odd_input_still_shows_a_page(self):
+        AuditLog.objects.create(actor=None, action="item_archived", target_type="Item", target_id="3", details={})
+        self.assertEqual(self.client.get(self.URL + "?page=abc").status_code, 200)
+        self.assertContains(self.client.get(self.URL + "?area=nonsense"), "Item archived")
+
+    def test_empty_list_says_so(self):
+        self.assertContains(self.client.get(self.URL), "No audit log entries found.")
+
+    def test_staff_only_and_linked_in_the_sidebar(self):
+        page = self.client.get("/admin-dashboard/")
+        self.assertContains(page, "RECORDS")
+        self.assertContains(page, 'href="/admin-dashboard/audit-logs/"')
+        self.client.force_login(self.juan)
+        self.assertEqual(self.client.get(self.URL).status_code, 302)
+
+
+class SentMessagesPageTests(StaffCase):
+    URL = "/admin-dashboard/sent-messages/"
+
+    def note(self, email_status, error=""):
+        n = Notification.objects.create(user=self.juan, type=NotificationType.REQUEST_APPROVED,
+                                        message="Your request <b>x</b> was approved.")
+        Delivery.objects.create(notification=n, channel="web", status="sent")
+        Delivery.objects.create(notification=n, channel="email", status=email_status, error=error)
+        return n
+
+    def test_shows_each_channel_and_escapes_the_message(self):
+        self.note("failed", "SMTP down")
+        page = self.client.get(self.URL)
+        self.assertContains(page, "juan@g.batstate-u.edu.ph")
+        self.assertContains(page, 'title="SMTP down"')
+        self.assertContains(page, ">Failed</span>")  # the "Failed only" filter label also says Failed
+        self.assertContains(page, "&lt;b&gt;x&lt;/b&gt;")
+        self.assertNotContains(page, "<b>x</b>")
+
+    def test_failed_only_type_filter_and_search(self):
+        self.note("sent")
+        self.note("failed")
+        Notification.objects.create(user=self.boss, type=NotificationType.OVERDUE, message="Overdue thing")
+        self.assertEqual(self.client.get(self.URL + "?failed=1").context["notes"].paginator.count, 1)
+        page = self.client.get(self.URL + "?type=overdue")
+        self.assertEqual(page.context["notes"].paginator.count, 1)
+        self.assertContains(page, "Overdue thing")
+        page = self.client.get(self.URL + "?q=boss")
+        self.assertContains(page, "Overdue thing")
+        self.assertNotContains(page, "juan@g.batstate-u.edu.ph")
+
+    def test_long_message_and_failure_reason_are_readable_without_hovering(self):
+        reason = "Needed for the department intramurals; " * 8  # rejection reasons run up to 300 characters
+        n = self.note("failed", "SMTP down")
+        Notification.objects.filter(pk=n.pk).update(message=f"Your request was declined. Reason: {reason}")
+        page = self.client.get(self.URL)
+        self.assertContains(page, reason.strip())
+        self.assertContains(page, "<small>SMTP down</small>")
+
+    def test_message_without_delivery_rows_shows_dashes(self):
+        Notification.objects.create(user=self.juan, type=NotificationType.DUE_SOON, message="Old reminder")
+        page = self.client.get(self.URL)
+        self.assertContains(page, "Old reminder")
+        self.assertContains(page, "<td>–</td>", count=3)
+
+    def test_staff_only_and_linked_in_the_sidebar(self):
+        self.assertContains(self.client.get("/admin-dashboard/"), 'href="/admin-dashboard/sent-messages/"')
+        self.client.force_login(self.juan)
+        self.assertEqual(self.client.get(self.URL).status_code, 302)

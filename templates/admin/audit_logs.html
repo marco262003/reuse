@@ -1,0 +1,25 @@
+{% extends "admin/base_admin.html" %}
+{% block title %}Audit Logs{% endblock %}
+{% block crumb %}Audit Logs{% endblock %}
+{% block page_title %}Audit Logs{% endblock %}
+{% block page_sub %}Who did what in REUSE, newest first.{% endblock %}
+{% block content %}
+<form class="toolbar" method="get">
+  <input type="search" name="q" placeholder="Search record ID or person..." value="{{ q }}" aria-label="Search record ID or person">
+  <select name="area" aria-label="Filter by area"><option value="">All areas</option>{% for val,label in areas %}<option value="{{ val }}" {% if area == val %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+  <button class="btn secondary" type="submit">Filter</button>
+</form>
+<div class="tablewrap">
+  <table>
+    <thead><tr><th>When</th><th>Who</th><th>Action</th><th>Record</th><th>Details</th></tr></thead>
+    <tbody>{% for log in logs %}<tr>
+      <td>{{ log.created_at|date:"M d, Y · g:i A" }}</td>
+      <td>{% if log.actor %}{{ log.actor.full_name }}<small>{{ log.actor.email }}</small>{% else %}System{% endif %}</td>
+      <td>{{ log.label }}</td>
+      <td>{{ log.target_type }}<small>{{ log.target_id }}</small></td>
+      <td>{% for key, value in log.details.items %}{{ key }}: {{ value }}{% if not forloop.last %} · {% endif %}{% endfor %}</td>
+    </tr>{% empty %}<tr><td colspan="5" class="empty">No audit log entries found.</td></tr>{% endfor %}</tbody>
+  </table>
+</div>
+{% include "admin/partials/pager.html" %}
+{% endblock %}

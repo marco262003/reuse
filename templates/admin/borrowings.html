@@ -14,12 +14,12 @@
     <thead><tr><th>Reference</th><th>Resource</th><th>Borrower</th><th>Picked Up</th><th>Due Date</th><th>Status</th><th>Confirm Return</th></tr></thead>
     <tbody>{% for b in borrowings %}<tr>
       <td><strong>{{ b.borrowing_id }}</strong></td>
-      <td>{{ b.item.name }}<small>×{{ b.quantity }}</small></td>
+      <td>{{ b.item.name }}<small>×{{ b.quantity }}{% if b.returned_qty %} · {{ b.returned_qty }} of {{ b.quantity }} returned{% endif %}</small></td>
       <td>{{ b.user.full_name }}<small>{{ b.user.email }}</small></td>
       <td>{{ b.picked_up_at|date:"M d, Y · g:i A" }}</td>
       <td {% if b.is_overdue %}class="text-alert"{% endif %}>{{ b.due_at|date:"M d, Y · g:i A" }}</td>
-      <td><span class="status {% if b.is_overdue %}overdue{% elif b.pk in due_soon_ids %}due_soon{% endif %}">{% if b.is_overdue %}Overdue{% elif b.pk in due_soon_ids %}Due Soon{% else %}Active{% endif %}</span></td>
-      <td>{% if b.user_id == request.user.pk %}<span class="muted">Your own borrowing · another admin must confirm the return</span>{% else %}<form method="post" action="{% url 'staff_return_action' b.pk %}?{{ request.GET.urlencode }}" class="rowactions">{% csrf_token %}<select name="condition" aria-label="Returned condition"><option value="good">Good</option><option value="poor">Needs repair</option></select><button class="btn btn-sm" type="submit" onclick="return confirm('Confirm the return of {{ b.quantity }} × {{ b.item.name|escapejs }} from {{ b.user.full_name|escapejs }}?')">Confirm</button></form>{% endif %}</td>
+      <td><span class="status {% if b.is_overdue %}overdue{% elif b.pk in due_soon_ids %}due_soon{% endif %}">{% if b.is_overdue %}Overdue{% elif b.pk in due_soon_ids %}Due Soon{% else %}Active{% endif %}</span>{% if b.is_penalized %} <span class="status overdue">Late (1 h+)</span>{% endif %}</td>
+      <td>{% if b.user_id == request.user.pk %}<span class="muted">Your own borrowing · another admin must confirm the return</span>{% else %}<form method="post" action="{% url 'staff_return_action' b.pk %}?{{ request.GET.urlencode }}" class="rowactions">{% csrf_token %}<select name="condition" aria-label="Returned condition"><option value="good">Good</option><option value="poor">Needs repair</option></select><input type="hidden" name="expected_out" value="{{ b.units_out }}"><input type="number" name="quantity" min="1" max="{{ b.units_out }}" value="{{ b.units_out }}" aria-label="Units returned" title="Units returned"><input type="datetime-local" name="handed_back" aria-label="Handed back at (blank = now)" title="Handed back at (blank = now)"><button class="btn btn-sm" type="submit" onclick="return confirm('Confirm the return of {{ b.units_out }} × {{ b.item.name|escapejs }} from {{ b.user.full_name|escapejs }}?')">Confirm</button></form>{% endif %}</td>
     </tr>{% empty %}<tr><td colspan="7" class="empty">No borrowings found.</td></tr>{% endfor %}</tbody>
   </table>
 </div>

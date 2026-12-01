@@ -1,0 +1,11 @@
+{# Horizontal bars: rows of {name, times, units, pct}. "times" counts borrowings (pickups), "units" sums their quantities. `head` names the first column. #}
+<ol class="hbars">
+  <li class="hbar-head" aria-hidden="true"><span>{{ head|default:"Item" }}</span><span></span><span>Borrowings · Units</span></li>
+  {% for t in rows %}
+  <li class="tip{% if not t.times %} is-zero{% endif %}" data-tip="{{ t.name }}: {{ t.times }} borrowing{{ t.times|pluralize }}, {{ t.units }} unit{{ t.units|pluralize }}">
+    <span class="hbar-label">{{ t.name }}</span>
+    <span class="hbar-track"><span class="hbar-fill" style="width: {{ t.pct }}%"></span></span>
+    <span class="hbar-value">{{ t.times }}{% if t.times %}<small> · {{ t.units }}</small>{% endif %}</span>
+  </li>
+  {% endfor %}
+</ol>

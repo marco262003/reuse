@@ -1,0 +1,1 @@
+{% if d %}<span class="status {% if d.status == 'failed' %}declined{% elif d.status == 'skipped' %}neutral{% elif d.status == 'pending' %}pending{% endif %}"{% if d.error %} title="{{ d.error }}"{% endif %}>{{ d.get_status_display }}</span>{% if d.status == 'failed' and d.error %}<small>{{ d.error }}</small>{% endif %}{% else %}–{% endif %}

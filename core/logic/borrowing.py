@@ -7,6 +7,7 @@ from datetime import date, datetime, timedelta
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import F
 from django.utils import timezone
 
 from ..models import (
@@ -106,6 +107,8 @@ def validate_request_payload(data):
         errors["return_date"] = f"Items can be returned from {clock(opens)} to {clock(closes)}."
     elif borrow_at and return_at and return_at - borrow_at < timedelta(hours=settings.MIN_BORROW_HOURS):
         errors["return_date"] = f"The item must be borrowed for at least {settings.MIN_BORROW_HOURS} hours."
+    elif borrow_at and return_at and too_long(borrow_at, return_at):
+        errors["return_date"] = f"Items can be borrowed for at most {settings.MAX_BORROW_DAYS} days."
 
     reason = data.get("reason")
     reason_other = (data.get("reason_other") or "").strip()[:200]
@@ -133,15 +136,54 @@ def _lock_item(item_id):
         raise ServiceError("This item could not be found.", status=404)
 
 
-def _require_quantity(item, quantity):
-    if item.available_qty <= 0:
-        raise ServiceError("This item is not available right now.", status=409,
-                           errors={"quantity": "No units are available."})
-    if quantity > item.available_qty:
+def when(dt):
+    return f"{timezone.localtime(dt):%b %d, %Y %I:%M %p}"
+
+
+def committed_units(item_id, start, end, now=None):
+    """The most units of one item promised at any one moment from start to end: approved
+    reservations plus loans still out. A loan that is already overdue counts for the whole period."""
+    now = now or timezone.now()
+    changes = []
+    for s, e, q in BorrowRequest.objects.filter(
+        item_id=item_id, status=RequestStatus.APPROVED, borrow_at__lt=end, return_at__gt=start,
+    ).values_list("borrow_at", "return_at", "quantity"):
+        changes += [(max(s, start), q), (e, -q)]
+    loans = Borrowing.objects.filter(item_id=item_id, status=BorrowingStatus.ACTIVE)
+    for due, q in loans.annotate(out=F("quantity") - F("returned_qty")).values_list("due_at", "out"):
+        if due < now:
+            changes.append((start, q))
+        elif due > start:
+            changes += [(start, q), (due, -q)]
+    peak = out = 0
+    for _, q in sorted(changes):  # at the same moment a return (-q) is counted before a pickup (+q)
+        out += q
+        peak = max(peak, out)
+    return peak
+
+
+def free_units(item, start, end):
+    return max(0, item.total_qty - item.repair_qty - committed_units(item.pk, start, end))
+
+
+def _require_quantity(item, quantity, start, end):
+    free = free_units(item, start, end)
+    if quantity > free:
         raise ServiceError(
-            f"Only {item.available_qty} unit(s) are available.", status=409,
-            errors={"quantity": f"Only {item.available_qty} available."},
+            f"{f'Only {free} unit(s)' if free else 'No units'} of {item.name} are free from {when(start)} to {when(end)}.",
+            status=409, errors={"quantity": f"Only {free} available for those dates."},
         )
+
+
+def overdue_loan(user):
+    """The oldest loan more than OVERDUE_PENALTY_MINUTES late: it blocks new requests until fully returned."""
+    cutoff = timezone.now() - timedelta(minutes=settings.OVERDUE_PENALTY_MINUTES)
+    return (Borrowing.objects.filter(user=user, status=BorrowingStatus.ACTIVE, due_at__lt=cutoff)
+            .select_related("item").order_by("due_at").first())
+
+
+def too_long(start, end):
+    return bool(settings.MAX_BORROW_DAYS) and end - start > timedelta(days=settings.MAX_BORROW_DAYS)
 
 
 # ---------------------------------------------------------------------------
@@ -149,9 +191,15 @@ def _require_quantity(item, quantity):
 # ---------------------------------------------------------------------------
 def create_request(user, data):
     payload = validate_request_payload(data)
+    late = overdue_loan(user)
+    if late:
+        raise ServiceError(
+            f"You have an overdue item: {late.item.name} ({late.borrowing_id}) was due {when(late.due_at)}. "
+            "Please return it before requesting another item.", status=409, code="overdue",
+        )
     with transaction.atomic():
         item = _lock_item(data.get("item_id"))      # lock the row, then re-check availability
-        _require_quantity(item, payload["quantity"])
+        _require_quantity(item, payload["quantity"], payload["borrow_at"], payload["return_at"])
         if BorrowRequest.objects.filter(
             user=user, item=item, status=RequestStatus.PENDING, quantity=payload["quantity"],
             borrow_at=payload["borrow_at"], return_at=payload["return_at"],
@@ -174,7 +222,7 @@ def edit_request(user, request_id, data):
                 status=409,
             )
         item = _lock_item(req.item_id)
-        _require_quantity(item, payload["quantity"])
+        _require_quantity(item, payload["quantity"], payload["borrow_at"], payload["return_at"])
         for field, value in payload.items():
             setattr(req, field, value)
         req.save()
@@ -221,11 +269,6 @@ def _release_reservation(req, actor, message=None, action="reservation_canceled"
 OWN_TRANSACTION = "You can't {action} your own request. Another administrator has to do it."
 
 
-def _past_grace(req, now=None):
-    """True once the requested borrow time is more than PICKUP_GRACE_HOURS ago."""
-    return req.borrow_at + timedelta(hours=settings.PICKUP_GRACE_HOURS) < (now or timezone.now())
-
-
 def _require_active(req, item, then=""):
     """Archived items and deactivated accounts are never lent out."""
     if not item.is_active:
@@ -246,15 +289,33 @@ def approve_request(request_pk, actor):
         _refuse_own(req.user_id, actor, "approve")
         if req.status != RequestStatus.PENDING:
             raise ServiceError(f"{req.request_id} is not pending.", status=409)
-        if _past_grace(req):
+        if req.borrow_at < timezone.now():
             raise ServiceError(
-                f"The borrow time for {req.request_id} has passed. Reject it, or ask the borrower for a new request.",
+                f"{req.request_id} has expired: its borrow time ({when(req.borrow_at)}) has passed. "
+                "Ask the borrower for a new request.", status=409,
+            )
+        if too_long(req.borrow_at, req.return_at):
+            raise ServiceError(
+                f"Can't approve {req.request_id}: it is longer than the {settings.MAX_BORROW_DAYS}-day borrowing limit.",
                 status=409,
             )
+        late = overdue_loan(req.user)
+        if late:
+            raise ServiceError(
+                f"Can't approve {req.request_id}: {req.user.full_name} has an overdue item, {late.item.name} "
+                f"({late.borrowing_id}), due {when(late.due_at)}.", status=409,
+            )
+        # The item row stays locked until commit, so a second approval for the same item waits and then counts this one.
         item = Item.objects.select_for_update().get(pk=req.item_id)
         _require_active(req, item)
-        if item.available_qty < req.quantity:
-            raise ServiceError(f"Not enough available units of {item.name} for {req.request_id}.", status=409)
+        lendable = item.total_qty - item.repair_qty
+        committed = committed_units(item.pk, req.borrow_at, req.return_at)
+        if req.quantity > lendable - committed:
+            raise ServiceError(
+                f"Can't approve {req.request_id}: {item.name} has {lendable} lendable unit(s), and {committed} are "
+                f"already reserved or out on loan between {when(req.borrow_at)} and {when(req.return_at)}. "
+                f"Only {max(0, lendable - committed)} free, {req.quantity} requested.", status=409,
+            )
         item.reserved_qty += req.quantity
         item.save(update_fields=["reserved_qty"])
         req.status = RequestStatus.APPROVED
@@ -346,6 +407,12 @@ def confirm_pickup(request_pk, actor):
             raise ServiceError(f"{req.request_id} is not an approved reservation.", status=409)
         item = Item.objects.select_for_update().get(pk=req.item_id)
         _require_active(req, item, then="Cancel the reservation instead.")
+        on_shelf = item.total_qty - item.repair_qty - item.borrowed_qty
+        if req.quantity > on_shelf:
+            raise ServiceError(
+                f"Only {on_shelf} unit(s) of {item.name} are on the shelf right now; the rest are still out on loan "
+                "or under repair. Hand this over after they come back.", status=409,
+            )
         item.reserved_qty = max(0, item.reserved_qty - req.quantity)
         item.borrowed_qty += req.quantity
         item.times_borrowed += 1
@@ -360,31 +427,52 @@ def confirm_pickup(request_pk, actor):
     return borrowing
 
 
-def confirm_return(borrowing_pk, actor, condition=None, repair_qty=0):
-    """Close the borrowing, restore stock (sending units to repair when asked), and tell the user."""
+def confirm_return(borrowing_pk, actor, condition=None, repair_qty=0, quantity=None, returned_at=None, expected_out=None):
+    """Confirm some or all of the units still out (all by default), handed back at `returned_at`
+    (now by default). Restores stock, sending units to repair when asked, and tells the user.
+    The borrowing closes, with its return ID, when the last unit is back."""
     if condition and condition not in Condition.values:
         raise ServiceError("Select a valid condition for the returned item.")
+    now = timezone.now()
     with transaction.atomic():
         borrowing = Borrowing.objects.select_for_update().get(pk=borrowing_pk)
         _refuse_own(borrowing.user_id, actor, "confirm the return of")
         if borrowing.status != BorrowingStatus.ACTIVE:
             raise ServiceError(f"{borrowing.borrowing_id} was already returned.", status=409)
+        # The form says how many units it saw out; a double click or a second admin then finds a different number.
+        if expected_out is not None and int(expected_out) != borrowing.units_out:
+            raise ServiceError(f"{borrowing.borrowing_id} was already updated: {borrowing.units_out} unit(s) still out. "
+                               "Check and confirm again.", status=409)
+        quantity = borrowing.units_out if quantity is None else int(quantity)
+        if not 1 <= quantity <= borrowing.units_out:
+            raise ServiceError(f"Enter between 1 and {borrowing.units_out} units.")
+        returned_at = returned_at or now
+        if returned_at > now:
+            raise ServiceError("The hand-back time can't be in the future.")
+        if returned_at < borrowing.picked_up_at:
+            raise ServiceError("The hand-back time can't be before the pickup.")
         item = Item.objects.select_for_update().get(pk=borrowing.item_id)
         was_available = item.available_qty
-        item.borrowed_qty = max(0, item.borrowed_qty - borrowing.quantity)
-        repair_qty = max(0, min(int(repair_qty or 0), borrowing.quantity))
+        item.borrowed_qty = max(0, item.borrowed_qty - quantity)
+        repair_qty = max(0, min(int(repair_qty or 0), quantity))
         item.repair_qty += repair_qty
         # One return says nothing about the other units, so the item's overall condition is set by staff by hand.
         item.save(update_fields=["borrowed_qty", "repair_qty"])
-        borrowing.status = BorrowingStatus.RETURNED
-        borrowing.returned_at = timezone.now()
-        borrowing.return_id = next_public_id("RT")
+        borrowing.returned_qty += quantity
+        borrowing.returned_at = max(borrowing.returned_at or returned_at, returned_at)
+        borrowing.confirmed_at = now
+        if not borrowing.units_out:
+            borrowing.status = BorrowingStatus.RETURNED
+            borrowing.return_id = next_public_id("RT")
         borrowing.save()
         audit(actor, "return_confirmed", borrowing,
-              {"return_id": borrowing.return_id, "to_repair": repair_qty, "condition": condition})
+              {"return_id": borrowing.return_id, "to_repair": repair_qty, "condition": condition,
+               "quantity": quantity, "handed_back": returned_at.isoformat()})
         create_notification(
             borrowing.user, NotificationType.RETURN_CONFIRMED,
-            f"Your return of {item.name} has been confirmed.", borrowing=borrowing,
+            f"Your return of {item.name} has been confirmed." if not borrowing.units_out else
+            f"Your return of {quantity} × {item.name} has been confirmed. {borrowing.units_out} still out.",
+            borrowing=borrowing,
         )
         item_stock_changed(item, was_available)
     return borrowing
@@ -415,14 +503,14 @@ def close_open_requests(user, actor):
 
 def expire_stale_requests(now=None):
     """
-    Close requests whose borrow time passed more than PICKUP_GRACE_HOURS ago: pending ones are
-    declined (nobody reviewed them in time) and approved ones are canceled (nobody picked them
+    Pending requests expire once their borrow time has passed (nobody reviewed them in time) and are
+    declined. Approved ones are canceled PICKUP_GRACE_HOURS after the borrow time (nobody picked them
     up), which returns the reserved units to stock. Returns (declined, released).
     """
     now = now or timezone.now()
     cutoff = now - timedelta(hours=settings.PICKUP_GRACE_HOURS)
     declined = released = 0
-    stale_pending = BorrowRequest.objects.filter(status=RequestStatus.PENDING, borrow_at__lt=cutoff)
+    stale_pending = BorrowRequest.objects.filter(status=RequestStatus.PENDING, borrow_at__lt=now)
     for pk in stale_pending.values_list("pk", flat=True):
         with transaction.atomic():
             req = BorrowRequest.objects.select_for_update().select_related("item").get(pk=pk)

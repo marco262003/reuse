@@ -70,20 +70,33 @@ def _is_noise(text, noise):
     return any(phrase in squashed or (len(squashed) >= 8 and squashed in phrase) for phrase in noise)
 
 
-def _find_name(lines, used, template):
-    """The line that looks most like a person's name: a comma line first, else the tallest print."""
+def _name_like(line, template, words):
+    """Letters only, a few words, and not a label, a program, a college or an ignored word such as STUDENT."""
     ignore = tuple(phrase.lower() for phrase in template.get("ignore", ()))
     labels = tuple(label for group in template["labels"].values() for label in group)
-    candidates = []
-    for i, line in enumerate(lines):
-        text, low = line.text.strip(), line.text.lower()
-        if i in used or not NAME_LINE_RE.match(text) or not 2 <= len(text.split()) <= 6:
-            continue
-        if any(phrase in low for phrase in ignore) or any(re.search(rf"(?<![a-z]){re.escape(label)}(?![a-z])", low) for label in labels):
-            continue
-        if PROGRAM_RE.match(text) or low.startswith("college of"):
-            continue
-        candidates.append((i, line))
+    text, low = line.text.strip(), line.text.lower()
+    if not NAME_LINE_RE.match(text) or len(text.split()) not in words:
+        return False
+    if any(phrase in low for phrase in ignore) or any(re.search(rf"(?<![a-z]){re.escape(label)}(?![a-z])", low) for label in labels):
+        return False
+    return not (PROGRAM_RE.match(text) or low.startswith("college of"))
+
+
+def _surname_below(lines, i, used, template):
+    """
+    BSU cards print the given names on one line and the surname on the line right under it.
+    Returns that line's text, or "" when there is no such line (a comma name never has one).
+    """
+    if i + 1 >= len(lines) or i + 1 in used or "," in lines[i].text:
+        return ""
+    above, below = lines[i], lines[i + 1]
+    close = below.box[1] - above.box[3] <= 1.5 * above.height  # a line far below is something else
+    return below.text.strip() if close and _name_like(below, template, range(1, 4)) else ""
+
+
+def _find_name(lines, used, template):
+    """The line that looks most like a person's name: a comma line first, else the tallest print."""
+    candidates = [(i, line) for i, line in enumerate(lines) if i not in used and _name_like(line, template, range(2, 7))]
     with_comma = [(i, line) for i, line in candidates if COMMA_NAME_RE.match(line.text.strip())]
     if with_comma:
         i, line = with_comma[0]
@@ -125,8 +138,12 @@ def map_fields(lines, template):
         raw, confidence, i = name
         if raw.endswith(",") and i + 1 < len(lines):
             raw = f"{raw} {lines[i + 1].text.strip()}"
-        parsed = parse_name(raw, template.get("name_format", "auto"), ocr_confidence=confidence)
-        out.raw_name, out.name_format, out.name_low_confidence = raw, parsed.format, parsed.low_confidence
+        surname = "" if raw.endswith(",") else _surname_below(lines, i, used, template)
+        if surname:
+            confidence = min(lines[i].confidence, lines[i + 1].confidence) * PATTERN  # the layout itself is the evidence
+        parsed = parse_name(raw, template.get("name_format", "auto"), ocr_confidence=confidence, surname_line=surname)
+        out.raw_name = f"{raw} {surname}".strip()
+        out.name_format, out.name_low_confidence = parsed.format, parsed.low_confidence
         for part, value in parsed.parts.items():
             out.put(part, value, parsed.confidence[part])
     else:

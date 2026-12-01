@@ -1,69 +1,163 @@
 {% extends "admin/base_admin.html" %}
 {% load static %}
 {% block page_title %}System Overview{% endblock %}
-{% block page_sub %}Monitor your resource-sharing community and system performance.{% endblock %}
+{% block page_sub %}Community activity, trends and forecasts.{% endblock %}
 {% block page_actions %}<a class="btn" href="{% url 'staff_items' %}#resource-form">+ Add Resource</a>{% endblock %}
 {% block content %}
-<section class="stats" aria-label="Summary">
-  <a class="stat" href="{% url 'staff_items' %}"><div class="stathead">Total Items<span class="staticon">{% include "partials/icon.html" with name="items" %}</span></div><div class="statnum">{{ total_items }}</div><div class="statfoot">Active listings</div></a>
-  <a class="stat" href="{% url 'staff_requests' %}?status=pending"><div class="stathead">Pending Requests<span class="staticon">{% include "partials/icon.html" with name="requests" %}</span></div><div class="statnum">{{ pending_requests }}</div><div class="statfoot {% if pending_requests %}warn{% endif %}">{% if pending_requests %}Requires review{% else %}Nothing waiting{% endif %}</div></a>
-  <a class="stat" href="{% url 'staff_borrowings' %}?status=active"><div class="stathead">Active Borrowings<span class="staticon">{% include "partials/icon.html" with name="borrow" %}</span></div><div class="statnum">{{ active_borrowings }}</div><div class="statfoot">Current transactions</div></a>
-  <a class="stat" href="{% url 'staff_borrowings' %}?status=overdue"><div class="stathead">Overdue Returns<span class="staticon">{% include "partials/icon.html" with name="history" %}</span></div><div class="statnum">{{ overdue_returns }}</div><div class="statfoot {% if overdue_returns %}alert{% endif %}">{% if overdue_returns %}Requires attention{% else %}All returns on time{% endif %}</div></a>
+<div class="dash">
+<section class="stats stats-6" aria-label="Summary">
+  <a class="stat" href="{% url 'staff_users' %}"><div class="stathead">Total Users<span class="staticon">{% include "partials/icon.html" with name="users" %}</span></div><div class="statnum">{{ total_users }}</div><div class="statfoot">Registered accounts</div></a>
+  <a class="stat" href="{% url 'staff_items' %}"><div class="stathead">Available Units<span class="staticon">{% include "partials/icon.html" with name="items" %}</span></div><div class="statnum">{{ available_units }}</div><div class="statfoot">Ready to request</div></a>
+  <a class="stat" href="{% url 'staff_requests' %}?status=pending"><div class="stathead">Pending<span class="staticon">{% include "partials/icon.html" with name="requests" %}</span></div><div class="statnum">{{ pending_requests }}</div><div class="statfoot {% if pending_requests %}warn{% endif %}">{% if pending_requests %}Needs review{% else %}Nothing waiting{% endif %}</div></a>
+  <a class="stat" href="{% url 'staff_requests' %}?status=approved"><div class="stathead">Ready for Pick Up<span class="staticon">{% include "partials/icon.html" with name="check" %}</span></div><div class="statnum">{{ ready_for_pickup }}</div><div class="statfoot">Waiting for pickup</div></a>
+  <a class="stat" href="{% url 'staff_borrowings' %}?status=active"><div class="stathead">Active Borrowing<span class="staticon">{% include "partials/icon.html" with name="borrow" %}</span></div><div class="statnum">{{ active_borrowings }}</div><div class="statfoot">{{ due_today }} due today · {{ due_tomorrow }} tomorrow</div></a>
+  <a class="stat" href="{% url 'staff_borrowings' %}?status=overdue"><div class="stathead">Overdue<span class="staticon">{% include "partials/icon.html" with name="history" %}</span></div><div class="statnum">{{ overdue_returns }}</div><div class="statfoot {% if overdue_returns %}alert{% endif %}">{% if overdue_returns %}Needs attention{% else %}All returns on time{% endif %}</div></a>
 </section>
 
 <div class="grid2">
-  <section class="panel" aria-labelledby="h-activity">
-    <div class="panelhead"><h2 id="h-activity">Borrowing Activity</h2><a href="{% url 'staff_analytics' %}">Open analytics</a></div>
-    {% include "admin/partials/trend_chart.html" %}
-  </section>
-  <section class="panel" aria-labelledby="h-outcomes">
-    <div class="panelhead"><h2 id="h-outcomes">Request Outcomes</h2><small>Status distribution</small></div>
-    <div class="donutrow" data-donut>
-      <div class="donut"><div class="donutcenter"><span data-donut-total>–</span><small>Requests</small></div></div>
-      <ul class="legend">{% for r in request_summary %}<li data-value="{{ r.count }}"><i class="dot"></i>{{ r.label }}<b>{{ r.count }}</b></li>{% endfor %}</ul>
-    </div>
-  </section>
+  <div class="stack">
+    <section class="panel" aria-labelledby="h-recent">
+      <div class="panelhead"><h2 id="h-recent">Recent Borrowing Requests</h2><a href="{% url 'staff_requests' %}">View all</a></div>
+      {% for r in recent_requests %}
+      <a class="suggestion rowlink" href="{% url 'staff_requests' %}?q={{ r.request_id }}" title="Requested {{ r.created_at|date:'M d, Y' }}">
+        {% include "partials/avatar.html" with u=r.user %}
+        <div class="grow"><b>{{ r.user.full_name }}</b><span class="oneline">{{ r.request_id }} · {{ r.item.name }} ×{{ r.quantity }} · {{ r.created_at|date:"M j" }}</span></div>
+        <span class="status {{ r.status }}">{{ r.get_status_display }}</span>
+      </a>
+      {% empty %}<p class="empty">No requests yet.</p>{% endfor %}
+    </section>
+
+    <section class="panel fill" aria-labelledby="h-outcomes">
+      <div class="panelhead"><h2 id="h-outcomes">Request Outcomes</h2><small>{{ request_total }} request{{ request_total|pluralize }} · all time</small></div>
+      <div class="outbody">
+        {% if request_total %}
+        <div class="outbar" role="img" aria-label="Request outcomes: {% for r in request_summary %}{{ r.label }} {{ r.count }}{% if not forloop.last %}, {% endif %}{% endfor %}">
+          {% for r in request_summary %}{% if r.count %}<span class="seg s-{{ r.value }}" style="flex: {{ r.count }}" title="{{ r.label }}: {{ r.count }}"></span>{% endif %}{% endfor %}
+        </div>
+        {% endif %}
+        <ul class="outlist">
+          {% for r in request_summary %}<li><span><i class="swatch s-{{ r.value }}"></i>{{ r.label }}</span><b>{{ r.count }}<small>{{ r.pct }}%</small></b></li>{% endfor %}
+        </ul>
+      </div>
+    </section>
+  </div>
+
+  <div class="stack">
+    <section class="panel" aria-labelledby="h-overdue">
+      <div class="panelhead"><h2 id="h-overdue">Overdue Returns</h2><a href="{% url 'staff_borrowings' %}?status=overdue">View all</a></div>
+      {% for b in overdue %}
+      <a class="suggestion rowlink" href="{% url 'staff_borrowings' %}?q={{ b.borrowing_id }}" title="Due {{ b.due_at|date:'M d, Y · g:i A' }}">
+        {% include "partials/avatar.html" with u=b.user %}
+        <div class="grow"><b>{{ b.user.full_name }}</b><span class="oneline">{{ b.borrowing_id }} · {{ b.item.name }} · <span class="text-alert">Due {{ b.due_at|date:"M j, g:i A" }}</span></span></div>
+      </a>
+      {% empty %}<p class="empty">No overdue items. Nice!</p>{% endfor %}
+    </section>
+
+    <section class="panel fill" aria-labelledby="h-inventory">
+      <div class="panelhead"><h2 id="h-inventory">Inventory Snapshot</h2><small>{{ total_units }} units in active items</small></div>
+      <div class="suggestion"><span class="suggestionmark">{% include "partials/icon.html" with name="requests" %}</span><div class="grow"><b>Reserved</b>Waiting for pickup</div><span class="suggestionvalue">{{ reserved_units }}</span></div>
+      <div class="suggestion"><span class="suggestionmark">{% include "partials/icon.html" with name="borrow" %}</span><div class="grow"><b>Borrowed</b>With borrowers</div><span class="suggestionvalue">{{ borrowed_units }}</span></div>
+      <div class="suggestion"><span class="suggestionmark">{% include "partials/icon.html" with name="settings" %}</span><div class="grow"><b>Under repair</b>Not borrowable</div><span class="suggestionvalue">{{ repair_units }}</span></div>
+      <div class="oos">
+        <h3>Out of stock now{% if out_of_stock %}<em>{{ out_of_stock|length }}</em>{% endif %}</h3>
+        {% for o in out_of_stock %}
+        <div class="oos-row"><span class="nm" title="{{ o.item.name }}">{{ o.item.name }}</span>{% with why=o.item.unavailable_reason %}<span class="chip{% if why == 'Under Repair' %} is-repair{% endif %}">{% if why == 'Currently Borrowed' %}Borrowed{% elif why == 'Fully Reserved' %}Reserved{% elif why == 'Under Repair' %}Repair{% else %}Out{% endif %}</span>{% endwith %}<span class="bk"{% if o.back_at %} title="Back {{ o.back_at|date:'M d, g:i A' }}"{% endif %}>{% if o.back_at %}Back {{ o.back_at|date:"M j" }}{% endif %}</span></div>
+        {% empty %}<p class="oos-none">None right now.</p>{% endfor %}
+        <p class="oos-foot">Can still be requested for later dates.</p>
+      </div>
+    </section>
+  </div>
 </div>
 
-<div class="grid2">
-  <section class="panel" aria-labelledby="h-actions">
-    <div class="panelhead"><h2 id="h-actions">Recommended Actions</h2><small>Suggested next steps</small></div>
-    <a class="suggestion" href="{% url 'staff_requests' %}?status=pending"><span class="suggestionmark">›</span><div class="grow"><b>Pending approvals</b>Review requests waiting for administrator action.</div>{% if pending_requests %}<span class="status pending">{{ pending_requests }} pending</span>{% endif %}</a>
-    <a class="suggestion" href="{% url 'staff_borrowings' %}?status=overdue"><span class="suggestionmark">›</span><div class="grow"><b>Return monitoring</b>Check overdue returns and follow up with borrowers.</div>{% if overdue_returns %}<span class="status declined">{{ overdue_returns }} overdue</span>{% endif %}</a>
-    <a class="suggestion" href="{% url 'staff_items' %}"><span class="suggestionmark">›</span><div class="grow"><b>Inventory planning</b>Add new resources or update stock and units under repair.</div></a>
-    <a class="suggestion" href="{% url 'staff_users' %}"><span class="suggestionmark">›</span><div class="grow"><b>Manage users</b>Review community accounts, verification and face login.</div></a>
-  </section>
-  <section class="panel" aria-labelledby="h-inventory">
-    <div class="panelhead"><h2 id="h-inventory">Inventory Snapshot</h2><small>Units across active items</small></div>
-    <div class="suggestion"><span class="suggestionmark">{% include "partials/icon.html" with name="check" %}</span><div class="grow"><b>Available Units</b>Ready to be requested</div><span class="suggestionvalue">{{ available_units }}</span></div>
-    <div class="suggestion"><span class="suggestionmark">{% include "partials/icon.html" with name="borrow" %}</span><div class="grow"><b>Borrowed Units</b>Currently with borrowers</div><span class="suggestionvalue">{{ borrowed_units }}</span></div>
-    <div class="suggestion"><span class="suggestionmark">{% include "partials/icon.html" with name="settings" %}</span><div class="grow"><b>Under Repair</b>Not available for borrowing</div><span class="suggestionvalue">{{ repair_units }}</span></div>
-    <div class="suggestion"><span class="suggestionmark">{% include "partials/icon.html" with name="alert" %}</span><div class="grow"><b>Needs Attention</b>Pending requests and overdue returns</div><span class="suggestionvalue {% if overdue_returns or pending_requests %}text-warn{% endif %}">{{ overdue_returns|add:pending_requests }}</span></div>
-  </section>
-</div>
+<section class="panel" aria-labelledby="h-trend">
+  <div class="panelhead"><h2 id="h-trend">Weekly Pickups and Forecast</h2><small>Predictive · last {{ trend.weeks }} week{{ trend.weeks|pluralize }} · next 4 weeks forecast</small></div>
+  {% include "admin/partials/trend_chart.html" %}
+</section>
 
 <div class="grid2">
-  <section class="panel" aria-labelledby="h-recent">
-    <div class="panelhead"><h2 id="h-recent">Recent Borrowing Requests</h2><a href="{% url 'staff_requests' %}">View all</a></div>
-    {% for r in recent_requests %}
+  <section class="panel" aria-labelledby="h-outlook">
+    <div class="panelhead"><h2 id="h-outlook">Stock Outlook</h2><small>Predictive · items that may run short</small></div>
+    <p class="panelnote">Projected units out at once = forecast units borrowed per week × average loan length. Items over 80% of their lendable units are listed.</p>
+    {% for o in outlook %}
     <div class="suggestion">
-      {% include "partials/avatar.html" with u=r.user %}
-      <div class="grow"><b>{{ r.user.full_name }}</b>{{ r.request_id }} · {{ r.item.name }} ×{{ r.quantity }} · {{ r.created_at|date:"M d, Y" }}</div>
-      <span class="status {{ r.status }}">{{ r.get_status_display }}</span>
-      <a class="btn secondary btn-sm" href="{% url 'staff_requests' %}?q={{ r.request_id }}">View</a>
+      <span class="suggestionmark">{% include "partials/icon.html" with name="alert" %}</span>
+      <div class="grow">
+        <b>{{ o.item.name }}</b>
+        About {{ o.per_week }} unit{{ o.per_week|pluralize }}/week · kept {{ o.loan_days }} day{{ o.loan_days|pluralize }} on average · {{ o.projected }} projected out of {{ o.usable }} lendable
+        <div class="tip" style="max-width: 260px" data-tip="{{ o.item.name }}: {{ o.projected }} of {{ o.usable }} lendable units projected out ({{ o.load_pct }}%)">
+        <div class="meter" role="img" aria-label="{{ o.load_pct }}% of lendable units"><span class="meter-fill {{ o.level }}" style="width: {% if o.load_pct > 100 %}100{% else %}{{ o.load_pct }}{% endif %}%"></span></div>
+        </div>
+      </div>
+      {% if o.level == "short" %}<span class="status declined">Short by {{ o.shortfall }}</span>{% else %}<span class="status pending">Tight · {{ o.load_pct }}%</span>{% endif %}
     </div>
-    {% empty %}<p class="empty">No requests yet.</p>{% endfor %}
+    {% empty %}
+    <p class="empty">{% if trend.has_forecast %}No items are projected to run short.{% else %}Not enough history yet to project stock.{% endif %}</p>
+    {% endfor %}
   </section>
-  <section class="panel" aria-labelledby="h-overdue">
-    <div class="panelhead"><h2 id="h-overdue">Overdue Returns</h2><a href="{% url 'staff_borrowings' %}?status=overdue">View all</a></div>
-    {% for b in overdue %}
+
+  <section class="panel" aria-labelledby="h-risk">
+    <div class="panelhead"><h2 id="h-risk">Overdue Risk</h2><small>Predictive · not late yet, but likely to be</small></div>
+    <p class="panelnote">Based on each borrower's past return record. New borrowers start at a low score, so one late return does not flag them on its own.</p>
+    {% for r in risk %}
+    {% with b=r.borrowing %}
     <div class="suggestion">
       {% include "partials/avatar.html" with u=b.user %}
-      <div class="grow"><b>{{ b.user.full_name }}</b>{{ b.borrowing_id }} · {{ b.item.name }} · <span class="text-alert">Due {{ b.due_at|date:"M d, Y · g:i A" }}</span></div>
+      <div class="grow"><b>{{ b.user.full_name }}</b>{{ b.borrowing_id }} · {{ b.item.name }} ×{{ b.quantity }} · Due {{ b.due_at|date:"M d, g:i A" }}<br>{{ r.reason }}</div>
+      <span class="status tip {% if r.level == 'high' %}declined{% else %}pending{% endif %}" data-tip="Late-return risk score: {{ r.score }}%">{{ r.level|capfirst }} risk</span>
       <a class="btn secondary btn-sm" href="{% url 'staff_borrowings' %}?q={{ b.borrowing_id }}">View</a>
     </div>
-    {% empty %}<p class="empty">No overdue items. Nice!</p>{% endfor %}
+    {% endwith %}
+    {% empty %}
+    <p class="empty">No active borrowings look likely to be returned late.</p>
+    {% endfor %}
   </section>
+</div>
+
+<form class="toolbar" id="range" method="get" action="{% url 'staff_dashboard' %}#range" aria-label="Date range for the panels below">
+  <p class="showing">Showing <b>{{ period.name }}</b> · {{ period.label }}</p>
+  <select name="range" aria-label="Date range" onchange="this.form.querySelector('[data-custom]').hidden = this.value !== 'custom'">{% for value, label in ranges %}<option value="{{ value }}"{% if value == period.key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+  <span class="custom-dates" data-custom{% if period.key != 'custom' %} hidden{% endif %}>
+    <input type="date" name="start" aria-label="From" value="{{ period.first|date:'Y-m-d' }}">
+    <input type="date" name="end" aria-label="To" value="{{ period.last|date:'Y-m-d' }}">
+  </span>
+  <button class="btn" type="submit">Apply</button>
+</form>
+
+<div class="grid2">
+  <section class="panel" aria-labelledby="h-top">
+    <div class="panelhead"><h2 id="h-top">Most Borrowed Items</h2><small>{{ period.name }}</small></div>
+    {% if top %}{% include "admin/partials/hbars.html" with rows=top head="Item" %}
+    {% else %}<p class="empty">No pickups in this period.</p>{% endif %}
+  </section>
+
+  <section class="panel" aria-labelledby="h-returns">
+    <div class="panelhead"><h2 id="h-returns">Return Times</h2><small>Returns · {{ period.name }}</small></div>
+    {% if returns.total %}
+    <div class="histogram" role="img" aria-label="Return times: {% for b in returns.buckets %}{{ b.label }} {{ b.count }}{% if not forloop.last %}, {% endif %}{% endfor %}">
+      {% for b in returns.buckets %}
+      <div class="hist-col tip" data-tip="{{ b.label }}: {{ b.count }} return{{ b.count|pluralize }} ({{ b.share }}% of {{ returns.total }})">
+        <span class="hist-count">{{ b.count }}</span>
+        <span class="hist-bar {{ b.key }}" style="height: {% if b.count %}{{ b.pct }}{% else %}0{% endif %}%"></span>
+        <span class="hist-label">{% if b.key == "ontime" %}On time{% elif b.key == "late1" %}1 day{% elif b.key == "late2" %}2–3 days{% elif b.key == "late3" %}4–7 days{% else %}8+ days{% endif %}</span>
+      </div>
+      {% endfor %}
+    </div>
+    <p class="histcap">Days late</p>
+    <p class="insight"><b>{{ returns.on_time_rate }}% returned on time</b> out of {{ returns.total }} return{{ returns.total|pluralize }}.</p>
+    {% else %}<p class="empty">No returns recorded in this period.</p>{% endif %}
+  </section>
+</div>
+
+<div class="grid2">
+  <section class="panel" aria-labelledby="h-purpose">
+    <div class="panelhead"><h2 id="h-purpose">Borrowings by Purpose</h2><small>{{ period.name }}</small></div>
+    {% include "admin/partials/hbars.html" with rows=purposes head="Purpose" %}
+  </section>
+  <section class="panel" aria-labelledby="h-category">
+    <div class="panelhead"><h2 id="h-category">Borrowings by Category</h2><small>{{ period.name }}</small></div>
+    {% include "admin/partials/hbars.html" with rows=categories head="Category" %}
+  </section>
+</div>
 </div>
 {% endblock %}
 {% block scripts %}<script src="{% static 'js/admin/charts.js' %}"></script>{% endblock %}

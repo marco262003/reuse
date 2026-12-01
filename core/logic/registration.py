@@ -279,7 +279,6 @@ def _extract(draft, front, owner):
 def _text(data, key):
     return re.sub(r"\s+", " ", str(data.get(key) or "")).strip()
 
-
 def clean_registration(data):
     """Return (values, errors). The rules are the same whether a value was autofilled or typed."""
     values = {

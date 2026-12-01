@@ -245,8 +245,8 @@ class QuickWinRulesTests(TestCase):
             request_id=f"R{n:05d}", user=user or self.student, item=self.item, quantity=1,
             borrow_at=now + borrow_in, return_at=now + borrow_in + timedelta(days=1), reason="class_activity",
         )
-        if status == "approved":
-            with self.settings(PICKUP_GRACE_HOURS=10_000):
+        if status == "approved":  # approved back when the request was still valid
+            with mock.patch("django.utils.timezone.now", return_value=req.borrow_at - timedelta(hours=1)):
                 approve_request(req.pk, self.boss)
             req.refresh_from_db()
         return req
@@ -302,8 +302,11 @@ class QuickWinRulesTests(TestCase):
         req = self.make_request(borrow_in=-timedelta(hours=30))
         with self.assertRaisesMessage(ServiceError, "has passed"):
             approve_request(req.pk, self.boss)
-        recent = self.make_request(borrow_in=-timedelta(hours=3))  # inside the grace period
-        approve_request(recent.pk, self.boss)
+        # Professor's feedback: a pending request expires at its borrow time, with no grace period.
+        recent = self.make_request(borrow_in=-timedelta(minutes=10))
+        with self.assertRaisesMessage(ServiceError, "has expired"):
+            approve_request(recent.pk, self.boss)
+        approve_request(self.make_request(borrow_in=timedelta(minutes=10)).pk, self.boss)
 
     # --- B5: deactivation frees stock ---------------------------------------------
     def test_deactivating_an_account_closes_its_open_requests(self):

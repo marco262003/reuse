@@ -272,12 +272,16 @@ DUE_SOON_HOURS = 24
 # Email/SMS are sent on a background thread so admin pages don't wait for them. Tests send
 # them straight away, so they can check the result.
 NOTIFY_IN_BACKGROUND = "test" not in sys.argv
-# How long after the requested borrow time a request may still be approved or picked up.
-# After that, process_due_notifications closes it: a pending request is declined and an
-# approved reservation is canceled, so its units go back into stock.
+# A pending request expires at its borrow time. An approved reservation may still be picked up
+# this long after it; then process_due_notifications cancels it, so its units go back into stock.
 PICKUP_GRACE_HOURS = 24
+# Overdue policy: a warning this long after the due time, then the late mark and a borrowing block.
+OVERDUE_WARNING_MINUTES = 30
+OVERDUE_PENALTY_MINUTES = 60
 # Office hours, every day (Philippine time). Pickups start before closing; returns are taken
 # until closing. The request form reads these too, so they are set only here.
 OFFICE_OPENS = time(7, 0)
 OFFICE_CLOSES = time(17, 0)
 MIN_BORROW_HOURS = 3
+# Longest loan in days. None = no limit; set it once the lending office confirms the number.
+MAX_BORROW_DAYS = None

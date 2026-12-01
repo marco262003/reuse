@@ -432,7 +432,7 @@ class DueNotificationCommandTests(TestCase):
             item.reserved_qty += 1
             item.save()
             borrowing_logic.confirm_pickup(req.pk, admin)
-        Borrowing.objects.filter(request__request_id="R90003").update(due_at=timezone.now() - timedelta(hours=1))
+        Borrowing.objects.filter(request__request_id="R90003").update(due_at=timezone.now() - timedelta(minutes=45))  # warning, no penalty yet
 
         call_command("process_due_notifications")
         call_command("process_due_notifications")  # running twice must not duplicate
@@ -452,11 +452,23 @@ class CommandSendsBeforeExitingTests(TestCase):
         )
         borrowing_logic.confirm_pickup(req.pk, admin)
 
-        with self.captureOnCommitCallbacks(execute=True):
+        with self.captureOnCommitCallbacks(execute=True), \
+                patch("core.management.commands.process_due_notifications.site_is_up", return_value=True):
             call_command("process_due_notifications", stdout=StringIO())
         # The process exits right after: a send left to a background thread would be cut off.
         self.assertEqual([m.to for m in mail.outbox], [[user.email]])
         self.assertIn("Projector is due for return", mail.outbox[0].body)
+
+
+class CommandNeedsRunningServerTests(TestCase):
+    @override_settings(NOTIFY_IN_BACKGROUND=True)
+    def test_command_does_nothing_while_the_server_is_down(self):
+        out = StringIO()
+        with patch("core.management.commands.process_due_notifications.site_is_up", return_value=False), \
+                patch("core.management.commands.process_due_notifications.Borrowing.objects") as borrowings:
+            call_command("process_due_notifications", stdout=out)
+        borrowings.filter.assert_not_called()
+        self.assertIn("not running", out.getvalue())
 
 
 class EmailAndSmsDeliveryTests(TestCase):
@@ -639,13 +651,6 @@ class CustomAdminPagesTests(TestCase):
         note = Notification.objects.get(request=req)
         self.assertTrue(note.message.endswith(f"Reason: {reason[:300]}."))
 
-    def test_django_admin_cannot_type_over_reserved_or_borrowed_units(self):
-        item = Item.objects.create(name="Projector", category="av", total_qty=3)
-        page = self.client.get(f"/admin/core/item/{item.pk}/change/")
-        self.assertEqual(page.status_code, 200)
-        self.assertNotContains(page, 'name="reserved_qty"')
-        self.assertNotContains(page, 'name="borrowed_qty"')
-
 
 @unittest.skipUnless(connection.vendor == "postgresql", "needs row locks")
 class ItemEditDuringApprovalTests(TransactionTestCase):
@@ -679,13 +684,4 @@ class ItemEditDuringApprovalTests(TransactionTestCase):
         self.edit_while_an_approval_holds_the_row("/admin-dashboard/items/save/", {
             "item_id": self.item.pk, "name": "Projector HD", "category": "av", "condition": "good",
             "total_qty": "3", "repair_qty": "0",
-        })
-
-    def test_django_admin(self):
-        added = timezone.localtime(self.item.date_added)
-        self.edit_while_an_approval_holds_the_row(f"/admin/core/item/{self.item.pk}/change/", {
-            "name": "Projector HD", "description": "", "category": "av", "condition": "good", "image_url": "",
-            "pickup_return_area": self.item.pickup_return_area, "total_qty": "3", "reserved_qty": "0",
-            "borrowed_qty": "0", "repair_qty": "0", "date_added_0": added.strftime("%Y-%m-%d"),
-            "date_added_1": added.strftime("%H:%M:%S"), "is_active": "on", "_save": "Save",
         })

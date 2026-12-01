@@ -1,4 +1,7 @@
 """Requests, approvals and borrowings, and the permanent IDs they carry (R00001, A00001, B00001, RT00001)."""
+from datetime import timedelta
+
+from django.conf import settings
 from django.db import models, transaction
 from django.utils import timezone
 
@@ -91,7 +94,9 @@ class Borrowing(models.Model):
     quantity = models.PositiveIntegerField()
     picked_up_at = models.DateTimeField()
     due_at = models.DateTimeField()
-    returned_at = models.DateTimeField(null=True, blank=True)
+    returned_at = models.DateTimeField(null=True, blank=True)   # physical hand-back of the latest units
+    confirmed_at = models.DateTimeField(null=True, blank=True)  # when an admin last confirmed a return (empty before 0010)
+    returned_qty = models.PositiveIntegerField(default=0)       # units back so far; active until all are back
     status = models.CharField(max_length=10, choices=BorrowingStatus.choices, default=BorrowingStatus.ACTIVE)
 
     class Meta:
@@ -104,3 +109,17 @@ class Borrowing(models.Model):
     @property
     def is_overdue(self):
         return self.status == BorrowingStatus.ACTIVE and self.due_at < timezone.now()
+
+    @property
+    def units_out(self):
+        return self.quantity - self.returned_qty
+
+    @property
+    def is_penalized(self):
+        """Late mark: handed back (or still out) more than OVERDUE_PENALTY_MINUTES after the due time.
+        Worked out from the times, never stored, so it can't be applied twice."""
+        limit = self.due_at + timedelta(minutes=settings.OVERDUE_PENALTY_MINUTES)
+        if self.status == BorrowingStatus.ACTIVE:
+            return timezone.now() > limit
+        # Before 0010 returned_at was the confirmation time, so old returns can't be judged fairly.
+        return self.confirmed_at is not None and self.returned_at > limit

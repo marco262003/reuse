@@ -1,0 +1,139 @@
+/* Django's built-in admin (/admin/) restyled with the REUSE tokens from style.css.
+   Loaded by templates/admin/base_site.html. Colours go through Django's own CSS variables;
+   the few rules below only reshape what the variables can't reach. */
+
+:root {
+  --maroon: #800e30;
+  --maroon2: #641027;
+  --ink: #302a30;
+  --muted: #8b838a;
+  --line: #ece8eb;
+  --soft: #f3eaed;
+  --bg: #f7f6f7;
+
+  --primary: var(--maroon);
+  --secondary: var(--maroon);
+  --accent: var(--maroon);
+  --primary-fg: #fff;
+
+  --body-fg: var(--ink);
+  --body-bg: var(--bg);
+  --body-quiet-color: var(--muted);
+  --body-medium-color: #5b545a;
+  --body-loud-color: var(--ink);
+
+  --header-color: var(--ink);
+  --header-branding-color: var(--maroon);
+  --header-bg: #fff;
+  --header-link-color: var(--ink);
+
+  --breadcrumbs-fg: var(--muted);
+  --breadcrumbs-link-fg: var(--maroon);
+  --breadcrumbs-bg: #fff;
+
+  --link-fg: var(--maroon);
+  --link-hover-color: var(--maroon2);
+  --link-selected-fg: var(--maroon2);
+
+  --hairline-color: var(--line);
+  --border-color: #e6e0e4;
+
+  --error-fg: #9b3d52;
+  --message-success-bg: #eaf2ec;
+  --message-warning-bg: #f4efe5;
+  --message-error-bg: #f5e9eb;
+
+  --darkened-bg: #faf8f9;
+  --selected-bg: var(--soft);
+  --selected-row: var(--soft);
+
+  --button-fg: #fff;
+  --button-bg: var(--maroon);
+  --button-hover-bg: var(--maroon2);
+  --default-button-bg: var(--maroon2);
+  --default-button-hover-bg: var(--maroon);
+  --close-button-bg: var(--muted);
+  --close-button-hover-bg: var(--ink);
+  --delete-button-bg: #9b3d52;
+  --delete-button-hover-bg: #7f2f41;
+  --object-tools-bg: var(--maroon);
+  --object-tools-hover-bg: var(--maroon2);
+
+  --font-family-primary: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+}
+
+/* ---------- Header and breadcrumbs: white bar like the REUSE top bar ---------- */
+#header { border-bottom: 1px solid var(--line); padding: 12px 40px; }
+.reuse-brand { display: flex; align-items: center; gap: 10px; text-decoration: none; }
+.reuse-brand img { width: 40px; height: 40px; object-fit: contain; }
+.reuse-brandtext { display: flex; flex-direction: column; font-size: 20px; font-weight: 850; letter-spacing: 1.2px; color: var(--maroon); line-height: 1.1; }
+.reuse-brandtext small { font-size: 9.5px; font-weight: 700; letter-spacing: 1.4px; color: var(--muted); }
+#user-tools { font-size: 12px; letter-spacing: .3px; color: var(--muted); }
+#user-tools strong { color: var(--ink); }
+#user-tools a, #logout-form button { border-bottom: none; color: var(--maroon); font-weight: 600; }
+#user-tools a:hover, #logout-form button:hover { color: var(--maroon2); text-decoration: underline; }
+.theme-toggle { display: none; } /* light only, see base_site.html */
+div.breadcrumbs { border-bottom: 1px solid var(--line); padding: 12px 40px; font-size: 13px; }
+div.breadcrumbs a { font-weight: 600; }
+
+/* ---------- Cards: panels like the REUSE dashboard ---------- */
+.module, #changelist-filter, #changelist .results, .inline-group {
+  background: #fff; border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: 0 5px 18px rgba(42, 25, 33, .045); overflow: hidden;
+}
+#changelist.module { background: none; border: none; box-shadow: none; overflow: visible; } /* a wrapper, not a card: its parts are cards */
+.module h2, .module caption, .inline-group h2, #changelist-filter h2 {
+  background: #fff; color: var(--ink); font-size: 12px; font-weight: 800; letter-spacing: .8px;
+  text-transform: uppercase; border-bottom: 1px solid var(--line); padding: 12px 15px;
+}
+.module caption a, .module h2 a { color: var(--ink); }
+#changelist-filter h3 { color: var(--ink); font-weight: 700; }
+#changelist-filter li.selected a { color: var(--maroon); font-weight: 700; }
+#changelist-filter li.selected { border-left-color: var(--maroon); }
+
+/* ---------- Left navigation ---------- */
+/* Sidebar flush with the page edge and the collapse button on its right, like the REUSE sidebar.
+   Visual order only: the DOM, the collapse script and the content width rules are unchanged. */
+#nav-sidebar { order: 0; background: #fff; border-right: 1px solid var(--line); padding: 16px 0; }
+.toggle-nav-sidebar { order: 1; background: #fff; border-right: 1px solid var(--line); color: var(--maroon); }
+.main > .content { order: 2; }
+#nav-filter {
+  display: block; width: calc(100% - 32px); margin: 0 16px 16px; padding: 7px 10px;
+  border-radius: 8px; border: 1px solid var(--border-color); background: #fff;
+}
+#nav-sidebar .module { border: none; border-radius: 0; box-shadow: none; margin: 0 0 16px; }
+#nav-sidebar .module caption { padding: 10px 16px; border-top: 1px solid var(--line); }
+#nav-sidebar .module th, #nav-sidebar .module td { padding-top: 9px; padding-bottom: 9px; }
+#nav-sidebar .module th { padding-left: 16px; }
+#nav-sidebar .module td { padding-right: 16px; }
+#nav-sidebar .current-model { box-shadow: inset 3px 0 0 var(--maroon); }
+#nav-sidebar .current-model a { color: var(--maroon); font-weight: 700; }
+
+/* ---------- Tables ---------- */
+thead th, tfoot td { background: var(--darkened-bg); color: var(--muted); font-size: 11px; font-weight: 800; letter-spacing: .6px; border-bottom: 1px solid var(--line); }
+thead th a:link, thead th a:visited { color: var(--muted); }
+thead th.sorted { background: var(--soft); }
+#result_list tbody tr:hover td, #result_list tbody tr:hover th { background: #fcf8f9; }
+td, th { border-bottom-color: var(--line); }
+
+/* ---------- Search bar, forms and buttons ---------- */
+#changelist #toolbar { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 16px; }
+input[type=text], input[type=password], input[type=email], input[type=url], input[type=number], input[type=tel],
+input[type=search], textarea, select, .vTextField {
+  border: 1px solid var(--border-color); border-radius: 8px; padding: 7px 10px;
+}
+/* Django fixes select height at 30px; with the padding above that clipped the chosen option's text. */
+select { height: auto; min-height: 36px; padding: 6px 10px; line-height: 1.4; }
+input:focus, select:focus, textarea:focus { border-color: var(--maroon); outline: 2px solid rgba(128, 14, 48, .15); }
+.button, input[type=submit], input[type=button], .submit-row input, a.button { border-radius: 8px; font-weight: 600; }
+.object-tools a:link, .object-tools a:visited { border-radius: 8px; }
+.submit-row { background: #fff; border: 1px solid var(--line); border-radius: 12px; }
+.paginator { color: var(--muted); }
+.paginator .this-page { color: var(--maroon); font-weight: 800; }
+
+/* ---------- Messages ---------- */
+ul.messagelist li { border-radius: 8px; margin: 0 40px 8px; color: var(--ink); }
+
+/* ---------- Page titles ---------- */
+#content h1 { color: var(--ink); font-weight: 800; }
+#content h2 { color: var(--ink); }

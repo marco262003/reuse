@@ -33,6 +33,7 @@
         <div class="navgroup">
           <div class="navlabel">ACCOUNT</div>
           <a class="navitem {% if url_name == 'profile' %}active{% endif %}" href="{% url 'profile' %}" title="My Profile" {% if url_name == 'profile' %}aria-current="page"{% endif %}><span class="navicon">{% include "partials/icon.html" with name="profile" %}</span><span class="txt">My Profile</span></a>
+          {% if request.user.is_staff %}<a class="navitem" href="{% url 'staff_dashboard' %}" title="Admin View"><span class="navicon">{% include "partials/icon.html" with name="settings" %}</span><span class="txt">Admin View</span></a>{% endif %}
         </div>
       </nav>
       <div class="sidebarbottom">
@@ -47,13 +48,11 @@
         <div class="topright">
           <a class="iconbutton {% if url_name == 'notifications' %}is-active{% endif %}" href="{% url 'notifications' %}" title="Notifications" aria-label="Notifications">{% include "partials/icon.html" with name="bell" %}<span class="ping" id="bell-badge" hidden></span></a>
           <span class="rolepill">USER</span>
-          {% if request.user.is_staff %}<a class="switchrole" href="{% url 'staff_dashboard' %}" title="Go to the admin dashboard">Admin View</a>{% endif %}
           <div class="usermenu">
             <button type="button" class="avatarbutton {% if url_name == 'profile' %}is-active{% endif %}" id="user-menu-btn" aria-label="Account menu" aria-haspopup="true" aria-expanded="false" aria-controls="user-menu-list">{% include "partials/avatar.html" with u=request.user %}</button>
             <div class="usermenu-list" id="user-menu-list" hidden>
               <div class="usermenu-head"><b>{{ request.user.full_name|default:request.user.email }}</b><small>{{ request.user.email }}</small></div>
               <a href="{% url 'profile' %}">My Profile</a>
-              {% if request.user.is_staff %}<a href="{% url 'staff_dashboard' %}">Switch to Admin View</a>{% endif %}
               <button type="button" id="logout-btn" data-logout>Sign Out</button>
             </div>
           </div>

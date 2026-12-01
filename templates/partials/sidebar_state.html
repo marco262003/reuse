@@ -1,3 +1,4 @@
-{% comment %}Runs before the page is drawn, so a collapsed sidebar never opens and shrinks again on navigation.
-Narrow windows (the 650px breakpoint in style.css and shell.js) always start collapsed.{% endcomment %}
-<script>try { if (matchMedia("(max-width: 650px)").matches || localStorage.getItem("reuse.sidebar") === "collapsed") document.documentElement.classList.add("collapsed"); } catch (e) {}</script>
+{% load static %}{% comment %}Runs before the page is drawn, so the sidebar never opens and shrinks again on navigation.
+The rule lives in js/shared/sidebar_state.js. remember_narrow (admin side) keeps the saved choice on narrow windows;
+otherwise narrow windows (the 650px breakpoint in style.css) always start collapsed.{% endcomment %}
+<script src="{% static 'js/shared/sidebar_state.js' %}"{% if remember_narrow %} data-remember-narrow{% endif %}></script>

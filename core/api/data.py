@@ -5,6 +5,9 @@ show another person's data (it simply answers 404).
 """
 import re
 
+from django.db.models import F
+from django.utils import timezone
+
 from ..logic.analytics import next_available_map, user_record
 from .responses import api_view, fail, ok
 from ..models import (
@@ -53,13 +56,11 @@ def items_list(request):
     q = request.GET.get("q", "").strip()
     category = request.GET.get("category", "").strip()
     sort = request.GET.get("sort", "name")
-    items = Item.objects.filter(is_active=True).with_available()
+    items = Item.objects.available() if request.GET.get("available") == "1" else Item.objects.filter(is_active=True)
     if q:
         items = items.filter(name__icontains=q)          # partial match
     if category in Category.values:
         items = items.filter(category=category)          # works together with the search
-    if request.GET.get("available") == "1":
-        items = items.filter(avail__gt=0)
     items = list(items.order_by(*SORTS.get(sort, SORTS["name"])))
     subscribed, pending = _subscription_and_pending_maps(request.user, [i.pk for i in items])
     back = next_available_map(items)
@@ -74,6 +75,26 @@ def item_detail(request, item_id):
     subscribed, pending = _subscription_and_pending_maps(request.user, [item.pk])
     back = next_available_map([item])
     return ok({"item": item_dict(item, item.pk in subscribed, pending.get(item.pk), back.get(item.pk))})
+
+
+@api_view(["GET"])
+def item_bookings(request, item_id):
+    """Times and unit counts only (no names), so the request form can gray out booked slots."""
+    item = Item.objects.filter(pk=item_id, is_active=True).first()
+    if not item:
+        return fail("Item not found.", 404)
+    now = timezone.now()
+    bookings = [
+        {"start": iso(s), "end": iso(e), "quantity": q}
+        for s, e, q in BorrowRequest.objects.filter(item=item, status=RequestStatus.APPROVED, return_at__gt=now)
+        .values_list("borrow_at", "return_at", "quantity")
+    ] + [
+        # A loan is out from now; an overdue one has no end (the server treats it as blocking every date).
+        {"start": iso(now), "end": iso(due) if due > now else None, "quantity": q}
+        for due, q in Borrowing.objects.filter(item=item, status=BorrowingStatus.ACTIVE)
+        .annotate(out=F("quantity") - F("returned_qty")).values_list("due_at", "out")
+    ]
+    return ok({"lendable": item.total_qty - item.repair_qty, "bookings": sorted(bookings, key=lambda b: b["start"])})
 
 
 @api_view(["POST"])

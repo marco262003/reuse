@@ -13,7 +13,7 @@ runs the same on PostgreSQL and SQLite and is easy to explain:
 """
 import math
 from collections import defaultdict
-from datetime import timedelta
+from datetime import date, datetime, time, timedelta
 
 from django.db.models import Count, Min, Sum
 from django.utils import timezone
@@ -211,10 +211,51 @@ def stock_outlook(now=None, limit=6):
 # ---------------------------------------------------------------------------
 # Top items, return times
 # ---------------------------------------------------------------------------
-def top_items(days=90, limit=10, now=None):
-    now = now or timezone.now()
+# ---------------------------------------------------------------------------
+# Date filter for the historical panels (forecasts and risk ignore it on purpose)
+# ---------------------------------------------------------------------------
+RANGES = [("today", "Today"), ("week", "This Week"), ("month", "This Month"), ("year", "This Year"), ("custom", "Custom Range")]
+
+
+def date_range(params, now=None):
+    """The analytics period from ?range=&start=&end=. Days are local (Asia/Manila) and both ends
+    are included: `start` is the first day's midnight and `end` the midnight after the last day."""
+    today = timezone.localdate(now or timezone.now())
+    key = params.get("range", "year")
+    first = {"today": today, "week": today - timedelta(days=today.weekday()),
+             "month": today.replace(day=1)}.get(key, today.replace(month=1, day=1))
+    last = today
+    if key == "custom":
+        try:
+            first, last = sorted([date.fromisoformat(params.get("start", "")), date.fromisoformat(params.get("end", ""))])
+        except ValueError:
+            key = "year"  # no or bad dates: fall back to the default period
+    elif key not in dict(RANGES):
+        key = "year"
+    midnight = lambda d: timezone.make_aware(datetime.combine(d, time.min))
+    label = f"{first:%b %d, %Y}" if first == last else f"{first:%b %d, %Y} – {last:%b %d, %Y}"
+    return {"key": key, "first": first, "last": last, "label": label,
+            "start": midnight(first), "end": midnight(last + timedelta(days=1))}
+
+
+def borrowings_by(field, choices, start, end):
+    """Pickups in the period grouped by `field`, one row per choice (zeros included)."""
+    counts = {
+        key: (times, units) for key, times, units in
+        Borrowing.objects.filter(picked_up_at__gte=start, picked_up_at__lt=end).values(field)
+        .annotate(times=Count("id"), units=Sum("quantity")).values_list(field, "times", "units")
+    }
+    peak = max((t for t, _ in counts.values()), default=0)
+    return [
+        {"name": label, "times": counts.get(key, (0, 0))[0], "units": counts.get(key, (0, 0))[1],
+         "pct": round(counts.get(key, (0, 0))[0] / peak * 100) if peak else 0}
+        for key, label in choices
+    ]
+
+
+def top_items(start, end, limit=10):
     rows = list(
-        Borrowing.objects.filter(picked_up_at__gte=now - timedelta(days=days))
+        Borrowing.objects.filter(picked_up_at__gte=start, picked_up_at__lt=end)
         .values("item_id", "item__name", "item__category")
         .annotate(times=Count("id"), units=Sum("quantity"))
         .order_by("-times", "-units", "item__name")[:limit]
@@ -243,10 +284,10 @@ def days_late(returned_at, due_at):
     return math.ceil((returned_at - due_at).total_seconds() / 86400)
 
 
-def return_histogram(days=180, now=None):
+def return_histogram(start, end, now=None):
     now = now or timezone.now()
     rows = Borrowing.objects.filter(
-        status=BorrowingStatus.RETURNED, returned_at__gte=now - timedelta(days=days),
+        status=BorrowingStatus.RETURNED, returned_at__gte=start, returned_at__lt=end,
     ).values_list("returned_at", "due_at")
     counts = [0] * len(RETURN_BUCKETS)
     for returned_at, due_at in rows:

@@ -36,7 +36,7 @@
   const card = (i) => {
     const back = R.backText(i);
     const tag = i.is_available
-      ? `<span class="cardtag">${i.available_qty} of ${i.total_qty} available</span>`
+      ? `<span class="cardtag">${i.available_qty ? `${i.available_qty} of ${i.total_qty} available now` : "Booked now · other dates open"}</span>`
       : `<span class="cardtag is-out">${esc(i.unavailable_reason)}</span>`;
     return `
     <article class="resourcecard ${i.is_available ? "" : "is-unavailable"}" data-item="${i.id}">

@@ -4,6 +4,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.utils import timezone
 
+from ..logic.borrowing import free_units
 from ..models import BorrowingStatus, NotificationType, RequestStatus
 
 
@@ -23,16 +24,19 @@ def item_brief(item):
 
 def item_dict(item, subscribed=False, pending_request_id=None, next_available_at=None):
     data = item_brief(item)
+    now, lendable = timezone.now(), item.total_qty - item.repair_qty
     data.update(
         description=item.description,
         condition=item.condition,
         condition_label=item.get_condition_display(),
         pickup_return_area=item.pickup_return_area,
-        available_qty=item.available_qty,
+        # shortcut: two queries per item; fine for a school inventory, annotate if Browse gets slow.
+        available_qty=free_units(item, now, now),  # free right now; future reservations don't count
+        lendable_qty=lendable,
         total_qty=item.total_qty,
         times_borrowed=item.times_borrowed,
         date_added=iso(item.date_added),
-        is_available=item.available_qty > 0,
+        is_available=lendable > 0,  # bookable for some dates; the form checks the chosen ones
         unavailable_reason=item.unavailable_reason,
         # Soonest a unit is expected back (unavailable items only). A past time means a late return.
         next_available_at=iso(next_available_at),
@@ -93,6 +97,7 @@ def borrowing_dict(borrowing):
         "return_id": borrowing.return_id,
         "item": item_brief(borrowing.item),
         "quantity": borrowing.quantity,
+        "returned_qty": borrowing.returned_qty,
         "picked_up_at": iso(borrowing.picked_up_at),
         "due_at": iso(borrowing.due_at),
         "returned_at": iso(borrowing.returned_at),

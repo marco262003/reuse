@@ -68,14 +68,20 @@ class EveryPageOpensTests(TestCase):
     def test_staff_dashboard_pages(self):
         self.client.force_login(self.staff)
         self.assertOpens([
-            "/admin-dashboard/", "/admin-dashboard/analytics/", "/admin-dashboard/items/", "/admin-dashboard/requests/",
+            "/admin-dashboard/", "/admin-dashboard/items/", "/admin-dashboard/requests/",
             "/admin-dashboard/borrowings/", "/admin-dashboard/returns/", "/admin-dashboard/users/",
             "/admin-dashboard/users/new/", f"/admin-dashboard/users/{self.member.pk}/", "/admin-dashboard/notifications/",
+            "/admin-dashboard/audit-logs/", "/admin-dashboard/sent-messages/",
         ])
 
     def test_django_admin_pages(self):
         self.client.force_login(self.staff)
         self.assertOpens([reverse(f"admin:{m._meta.app_label}_{m._meta.model_name}_changelist") for m in admin.site._registry])
+
+    def test_django_admin_keeps_only_what_the_dashboard_lacks(self):
+        from core.models import ItemSubscription, User, VerificationRecord
+        # Items, requests, borrowings, audit logs and sent messages live in /admin-dashboard/ instead.
+        self.assertEqual(set(admin.site._registry), {User, VerificationRecord, ItemSubscription})
 
 
 class StaticFilesTests(SimpleTestCase):

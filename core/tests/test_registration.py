@@ -289,6 +289,18 @@ class RegisterTests(RegistrationCase):
         self.assertEqual(RegistrationDraft.objects.count(), 0)
         self.assertEqual(VerificationRecord.objects.get().outcome, Outcome.SUCCESS)
 
+    def test_a_two_line_bsu_card_is_saved_in_the_right_fields(self):
+        FakeOCR.lines = lines("BATANGAS STATE UNIVERSITY", "Kiel Godwin A.", "Nuñez", "SR-Code: 21-12345")
+        data = self.read_id()
+        filled = {name: item["value"] for name, item in data["fields"].items()}
+        self.assertEqual(filled, {"first_name": "Kiel Godwin", "middle_name": "A", "last_name": "Nuñez", "student_id_number": "21-12345"})
+        self.assertFalse(data["name"]["low_confidence"])
+        # The person confirms the autofilled values as they are.
+        self.assertEqual(self.register(suffix="", **{k: v for k, v in filled.items() if k != "student_id_number"}).status_code, 201)
+        user = User.objects.get()
+        self.assertEqual((user.first_name, user.middle_name, user.last_name, user.suffix), ("Kiel Godwin", "A", "Nuñez", ""))
+        self.assertEqual((user.full_name, user.short_name), ("Kiel Godwin A. Nuñez", "Kiel Godwin Nuñez"))
+
     def test_the_persons_edits_win(self):
         self.read_id()  # the card says JUAN SANTOS DELA CRUZ JR.
         self.register(first_name="Juanito", middle_name="", last_name="Dela Cruz-Reyes")

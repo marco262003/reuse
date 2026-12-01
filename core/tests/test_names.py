@@ -54,10 +54,10 @@ class CommaFormatTests(SimpleTestCase):
 
 
 class NoCommaFormatTests(SimpleTestCase):
-    def test_first_middle_last_is_a_low_confidence_guess(self):
+    def test_without_a_printed_initial_every_word_before_the_surname_is_the_first_name(self):
         name = parse_name("JUAN SANTOS REYES")
         self.assertEqual(name.format, NO_COMMA)
-        self.assertEqual(name.parts, {"first_name": "Juan", "middle_name": "S", "last_name": "Reyes"})
+        self.assertEqual(name.parts, {"first_name": "Juan Santos", "last_name": "Reyes"})
         self.assertTrue(name.low_confidence)
         self.assertTrue(all(score < names.LOW_CONFIDENCE for score in name.confidence.values()))
 
@@ -67,11 +67,14 @@ class NoCommaFormatTests(SimpleTestCase):
 
     def test_compound_surnames_stay_whole(self):
         self.assertEqual(parse_name("MARIA CLARA DE LA SALLE").parts,
-                         {"first_name": "Maria", "middle_name": "C", "last_name": "De La Salle"})
+                         {"first_name": "Maria Clara", "last_name": "De La Salle"})
         self.assertEqual(parse_name("ANNA VAN DER BERG").parts, {"first_name": "Anna", "last_name": "Van Der Berg"})
 
     def test_middle_initial(self):
         self.assertEqual(parse_name("JUAN D. CRUZ").parts, {"first_name": "Juan", "middle_name": "D", "last_name": "Cruz"})
+        self.assertEqual(parse_name("Kiel Godwin A. Nuñez").parts,
+                         {"first_name": "Kiel Godwin", "middle_name": "A", "last_name": "Nuñez"})
+        self.assertEqual(parse_name("Kiel Godwin Nuñez").parts, {"first_name": "Kiel Godwin", "last_name": "Nuñez"})
 
     def test_two_words_have_no_middle_name(self):
         self.assertEqual(parse_name("ANA REYES").parts, {"first_name": "Ana", "last_name": "Reyes"})
@@ -81,6 +84,23 @@ class NoCommaFormatTests(SimpleTestCase):
         self.assertEqual(name.parts, {"last_name": "Dela Cruz", "first_name": "Juan", "middle_name": "S"})
         self.assertEqual(name.format, NO_COMMA)
         self.assertTrue(name.low_confidence)
+
+
+class TwoLineTests(SimpleTestCase):
+    """BSU cards print the given names (and an initial) on one line and the surname on the next."""
+
+    def test_with_a_middle_initial(self):
+        name = parse_name("Kiel Godwin A.", surname_line="Nuñez")
+        self.assertEqual(name.parts, {"first_name": "Kiel Godwin", "middle_name": "A", "last_name": "Nuñez"})
+        self.assertFalse(name.low_confidence)
+
+    def test_without_a_middle_initial_nothing_is_invented(self):
+        name = parse_name("Kiel Godwin", surname_line="Nuñez")
+        self.assertEqual(name.parts, {"first_name": "Kiel Godwin", "last_name": "Nuñez"})
+
+    def test_suffix_and_compound_surname(self):
+        name = parse_name("JUAN D.", surname_line="DELA CRUZ JR.")
+        self.assertEqual(name.parts, {"first_name": "Juan", "middle_name": "D", "last_name": "Dela Cruz", "suffix": "Jr"})
 
 
 class CleaningTests(SimpleTestCase):

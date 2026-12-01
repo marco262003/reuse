@@ -25,7 +25,26 @@
     return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
   }
 
-  const api = { list, label };
+  // Most units in use at any moment in [start, end): mirrors committed_units on the server.
+  // bookings = [{start, end, quantity}] with end null for an overdue loan. start === end asks about one moment.
+  function peak(bookings, start, end) {
+    const from = start.getTime();
+    const stop = Math.max(end.getTime(), from + 1);
+    const changes = [];
+    bookings.forEach((b) => {
+      const s = new Date(b.start).getTime();
+      const e = b.end === null ? Infinity : new Date(b.end).getTime();
+      if (s >= stop || e <= from) return;
+      changes.push([Math.max(s, from), b.quantity]);
+      if (e < stop) changes.push([e, -b.quantity]);
+    });
+    changes.sort((x, y) => x[0] - y[0] || x[1] - y[1]);  // a return counts before a pickup at the same moment
+    let out = 0, most = 0;
+    changes.forEach(([, q]) => { out += q; most = Math.max(most, out); });
+    return most;
+  }
+
+  const api = { list, label, peak };
   if (typeof module === "object" && module.exports) module.exports = api;
   else (root.REUSE = root.REUSE || {}).slots = api;
 })(typeof window !== "undefined" ? window : globalThis);

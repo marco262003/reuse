@@ -174,7 +174,7 @@ Tested with a real EmailJS service: an email sent through Django's `send_mail` w
 
 ### Borrowing housekeeping
 
-`python manage.py process_due_notifications` (run it every 10-15 minutes) also closes requests whose borrow time passed more than `PICKUP_GRACE_HOURS` ago (24 by default, in `settings.py`): a request nobody reviewed is declined, and a reservation nobody picked up is canceled so its units go back into stock. Requests past that point can't be approved. Deactivating an account cancels its pending requests and releases its reservations. Archived items and deactivated accounts can't be approved or picked up.
+`python manage.py process_due_notifications` (run it every 10-15 minutes) also closes stale requests: a pending request nobody reviewed expires (is declined, and the borrower is told) once its borrow time has passed, and a reservation nobody picked up is canceled `PICKUP_GRACE_HOURS` after its borrow time (24 by default, in `settings.py`) so its units go back into stock. A pending request past its borrow time can't be approved. Approval checks stock for the requested dates (overlapping reservations and loans still out), refuses borrowers with an overdue item, and enforces `MAX_BORROW_DAYS` when it is set. Deactivating an account cancels its pending requests and releases its reservations. Archived items and deactivated accounts can't be approved or picked up.
 
 ### Settings
 
@@ -212,8 +212,11 @@ The tests replace storage, OCR and the face engine with stand-ins, so they run w
 - **Server size:** the OCR and face models need a server that keeps a process running with about 2 GB of memory. Reading one ID took 3 to 10 seconds on a 4-core PC.
 - **Rate limiting:** the ID upload and reading endpoints are open to visitors, because nobody has an account yet when they sign up. They are limited per sign-up and per network address, but put a rate limiter or web application firewall in front for a public site.
 - **Privacy:** face templates and school IDs are sensitive personal data under the Data Privacy Act of 2012 (RA 10173). Have your data protection officer review this before real users register.
-- **Reminders:** schedule `python manage.py process_due_notifications` every 10–15 minutes
-  (cron on Linux, Task Scheduler on Windows). It creates *due soon* / *overdue* notifications once each, retries failed email/SMS, and removes sign-ups that were never finished.
+- **Reminders:** schedule `python manage.py process_due_notifications` every 5 minutes
+  (cron on Linux, Task Scheduler on Windows). It creates *due soon* notifications, the overdue warning 30 minutes after the due time and the borrowing-block notice at 1 hour (once each), retries failed email/SMS, and removes sign-ups that were never finished.
+  The block itself is checked when a request is made, so it starts on time even if the job runs late. On Windows (replace the paths):
+  `schtasks /Create /SC MINUTE /MO 5 /TN "REUSE due notifications" /RU SYSTEM /TR "C:\path\to\reuse\.venv\Scripts\python.exe C:\path\to\reuse\manage.py process_due_notifications"`
+  (`/RU SYSTEM` keeps it running when nobody is logged on; run the command from an administrator prompt.)
 - **Database:** use PostgreSQL (`DB_ENGINE=postgres`, plus `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`).
   The code locks inventory rows while reserving, but SQLite ignores row locks.
 - **Environment variables:** `DJANGO_SECRET_KEY`, `DJANGO_DEBUG=0`, `DJANGO_ALLOWED_HOSTS`, `SITE_URL` (used in verification links),

@@ -1,0 +1,28 @@
+{% extends "admin/base_admin.html" %}
+{% block title %}Sent Messages{% endblock %}
+{% block crumb %}Sent Messages{% endblock %}
+{% block page_title %}Sent Messages{% endblock %}
+{% block page_sub %}Notifications sent to borrowers, and whether each channel delivered.{% endblock %}
+{% block content %}
+<form class="toolbar" method="get">
+  <input type="search" name="q" placeholder="Search recipient..." value="{{ q }}" aria-label="Search recipient">
+  <select name="type" aria-label="Filter by type"><option value="">All types</option>{% for val,label in types %}<option value="{{ val }}" {% if type == val %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+  <label class="toggle"><input type="checkbox" name="failed" value="1" {% if failed %}checked{% endif %}> Failed only</label>
+  <button class="btn secondary" type="submit">Filter</button>
+</form>
+<div class="tablewrap">
+  <table>
+    <thead><tr><th>When</th><th>To</th><th>Type</th><th>Message</th><th>Web</th><th>Email</th><th>SMS</th></tr></thead>
+    <tbody>{% for note in notes %}<tr>
+      <td>{{ note.created_at|date:"M d, Y · g:i A" }}</td>
+      <td>{{ note.user.full_name }}<small>{{ note.user.email }}</small></td>
+      <td>{{ note.get_type_display }}</td>
+      <td>{{ note.message }}</td>
+      <td>{% with d=note.by_channel.web %}{% include "admin/partials/delivery_status.html" %}{% endwith %}</td>
+      <td>{% with d=note.by_channel.email %}{% include "admin/partials/delivery_status.html" %}{% endwith %}</td>
+      <td>{% with d=note.by_channel.sms %}{% include "admin/partials/delivery_status.html" %}{% endwith %}</td>
+    </tr>{% empty %}<tr><td colspan="7" class="empty">No messages found.</td></tr>{% endfor %}</tbody>
+  </table>
+</div>
+{% include "admin/partials/pager.html" %}
+{% endblock %}

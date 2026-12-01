@@ -1,6 +1,6 @@
 """Custom staff-facing REUSE administration pages."""
 import logging
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
@@ -8,7 +8,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Case, Count, Q, Sum, When
+from django.db.models import Case, Count, Q, When
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -16,10 +16,11 @@ from django.utils import timezone
 
 from ..logic import accounts, alerts, analytics, face_login
 from ..models import (
-    Borrowing, BorrowingStatus, BorrowRequest, Category, Condition, Item, RequestStatus, User, UserType,
+    AuditLog, Borrowing, BorrowingStatus, BorrowRequest, Category, Condition, DeliveryStatus, Item, Notification,
+    NotificationType, Reason, RequestStatus, User, UserType,
 )
 from ..logic.borrowing import (
-    ServiceError, approve_request, archive_item, audit, cancel_reservation_as_admin,
+    ServiceError, approve_request, archive_item, audit, cancel_reservation_as_admin, committed_units,
     confirm_pickup, confirm_return, item_stock_changed, reject_request,
 )
 
@@ -52,37 +53,52 @@ def _badge_counts(user, now):
 @staff_member_required(login_url="login")
 def dashboard(request):
     now = timezone.now()
-    # One query each for unit totals and request statuses instead of a loop of queries.
-    units = Item.objects.filter(is_active=True).aggregate(
-        total=Sum("total_qty"), reserved=Sum("reserved_qty"), borrowed=Sum("borrowed_qty"),
-        repair=Sum("repair_qty"), items=Count("id"),
-    )
-    units = {k: v or 0 for k, v in units.items()}
+    active_items = list(Item.objects.filter(is_active=True))
+    units = dict(total=0, reserved=0, borrowed=0, repair=0)
+    for i in active_items:
+        units["total"] += i.total_qty
+        units["borrowed"] += i.borrowed_qty
+        units["repair"] += i.repair_qty
+        # Reservations for different dates can add up past what is on hand, so each item counts at most what it holds.
+        units["reserved"] += min(i.reserved_qty, i.total_qty - i.borrowed_qty - i.repair_qty)
+    out_of_stock = [i for i in active_items if i.available_qty == 0]
+    back_at = analytics.next_available_map(out_of_stock)
+    today = timezone.make_aware(datetime.combine(timezone.localdate(now), time.min))
+    active = Borrowing.objects.filter(status=BorrowingStatus.ACTIVE)
     by_status = dict(BorrowRequest.objects.values_list("status").annotate(n=Count("id")).values_list("status", "n"))
+    request_total = sum(by_status.values())
+    period = analytics.date_range(request.GET, now)  # the date filter applies to the historical panels only
+    period["name"] = dict(analytics.RANGES)[period["key"]]  # short label for panel headings; the dates are shown once, in the filter bar
+    start, end = period["start"], period["end"]
     return render(request, "admin/dashboard.html", _ctx(
         request, "Dashboard",
-        total_items=units["items"],
-        active_borrowings=Borrowing.objects.filter(status=BorrowingStatus.ACTIVE).count(),
-        available_units=max(units["total"] - units["reserved"] - units["borrowed"] - units["repair"], 0),
+        total_users=User.objects.filter(is_superuser=False).count(),  # the same people the Manage Users page lists
+        ready_for_pickup=by_status.get(RequestStatus.APPROVED, 0),
+        active_borrowings=active.count(),
+        due_today=active.filter(due_at__gte=now, due_at__lt=today + timedelta(days=1)).count(),
+        due_tomorrow=active.filter(due_at__gte=today + timedelta(days=1), due_at__lt=today + timedelta(days=2)).count(),
+        total_units=units["total"],
+        available_units=units["total"] - units["reserved"] - units["borrowed"] - units["repair"],
+        reserved_units=units["reserved"],
         borrowed_units=units["borrowed"],
         repair_units=units["repair"],
-        request_summary=[{"label": label, "count": by_status.get(value, 0)} for value, label in RequestStatus.choices],
+        out_of_stock=[{"item": i, "back_at": back_at.get(i.pk)} for i in out_of_stock],
+        request_total=request_total,
+        request_summary=[
+            {"value": value, "label": label, "count": by_status.get(value, 0),
+             "pct": round(by_status.get(value, 0) / request_total * 100) if request_total else 0}
+            for value, label in RequestStatus.choices
+        ],
         recent_requests=BorrowRequest.objects.select_related("user", "item")[:5],
         overdue=Borrowing.objects.select_related("user", "item").filter(status=BorrowingStatus.ACTIVE, due_at__lt=now).order_by("due_at")[:5],
         trend=analytics.demand_trend(now),
-    ))
-
-
-@staff_member_required(login_url="login")
-def analytics_page(request):
-    now = timezone.now()
-    return render(request, "admin/analytics.html", _ctx(
-        request, "Analytics",
-        trend=analytics.demand_trend(now),
         outlook=analytics.stock_outlook(now),
-        top=analytics.top_items(now=now),
-        returns=analytics.return_histogram(now=now),
         risk=analytics.overdue_risk(now=now),
+        period=period, ranges=analytics.RANGES,
+        top=analytics.top_items(start, end),
+        returns=analytics.return_histogram(start, end, now=now),
+        purposes=analytics.borrowings_by("request__reason", Reason.choices, start, end),
+        categories=analytics.borrowings_by("item__category", Category.choices, start, end),
     ))
 
 
@@ -160,8 +176,12 @@ def item_save(request):
             if condition not in Condition.values: raise ValueError("Select a valid condition.")
             if total < 1: raise ValueError("Total quantity must be at least 1.")
             if repair < 0: raise ValueError("Under-repair quantity cannot be negative.")
-            if total < item.reserved_qty + item.borrowed_qty + repair:
-                raise ValueError("Total quantity cannot be less than reserved, borrowed, and under-repair units.")
+            if total < item.borrowed_qty + repair:
+                raise ValueError("Total quantity cannot be less than borrowed and under-repair units.")
+            promised = committed_units(item.pk, timezone.now(), timezone.now() + timedelta(days=3650)) if item.pk else 0
+            if total - repair < promised:
+                raise ValueError(f"{promised} unit(s) are reserved or on loan at the same time, so total minus "
+                                 "under-repair units cannot go below that.")
             was_available = item.available_qty if item.pk else 0
             item.name, item.category, item.condition = name, category, condition
             item.total_qty, item.repair_qty, item.description, item.image_url = total, repair, description, image_url
@@ -274,15 +294,51 @@ def return_management(request):
     return render(request, "admin/returns.html", _ctx(request, "Returns & Records", borrowings=page, page_obj=page, q=q))
 
 
+AUDIT_AREAS = [("BorrowRequest", "Requests"), ("Borrowing", "Borrowings"), ("Item", "Items"), ("User", "Accounts")]
+
+
+@staff_member_required(login_url="login")
+def audit_logs(request):
+    """Read-only view of the audit trail (the AuditLog table Django admin also shows)."""
+    q, area = request.GET.get("q", "").strip(), request.GET.get("area", "")
+    qs = AuditLog.objects.select_related("actor")
+    if q: qs = qs.filter(Q(target_id__icontains=q) | Q(actor__email__icontains=q) | _name_matches(q, "actor__"))
+    if area in dict(AUDIT_AREAS): qs = qs.filter(target_type=area)
+    page = _page(request, qs)
+    for log in page:
+        log.label = log.action.replace("_", " ").capitalize()
+    return render(request, "admin/audit_logs.html", _ctx(request, "Audit Logs", logs=page, page_obj=page, q=q, area=area, areas=AUDIT_AREAS))
+
+
+@staff_member_required(login_url="login")
+def sent_messages(request):
+    """Read-only view of notifications sent to users and what each channel (web, email, SMS) did."""
+    q, ntype, failed = request.GET.get("q", "").strip(), request.GET.get("type", ""), request.GET.get("failed") == "1"
+    qs = Notification.objects.select_related("user").prefetch_related("deliveries")
+    if q: qs = qs.filter(Q(user__email__icontains=q) | _name_matches(q, "user__"))
+    if ntype in NotificationType.values: qs = qs.filter(type=ntype)
+    if failed: qs = qs.filter(deliveries__status=DeliveryStatus.FAILED).distinct()
+    page = _page(request, qs)
+    for note in page:
+        note.by_channel = {d.channel: d for d in note.deliveries.all()}
+    return render(request, "admin/sent_messages.html", _ctx(
+        request, "Sent Messages", notes=page, page_obj=page, q=q, type=ntype, types=NotificationType.choices, failed=failed))
+
+
 @staff_member_required(login_url="login")
 def return_action(request, borrowing_id):
     if request.method == "POST":
         borrowing = get_object_or_404(Borrowing, pk=borrowing_id)
         condition = request.POST.get("condition", Condition.GOOD)
         try:
-            repair_qty = borrowing.quantity if condition == Condition.POOR else 0
-            confirm_return(borrowing.pk, request.user, condition=condition, repair_qty=repair_qty)
-            messages.success(request, f"Return {borrowing.borrowing_id} confirmed.")
+            quantity = int(request.POST.get("quantity") or borrowing.units_out)
+            handed = (request.POST.get("handed_back") or "").strip()  # local "YYYY-MM-DDTHH:MM"; blank = now
+            returned_at = timezone.make_aware(datetime.strptime(handed, "%Y-%m-%dT%H:%M")) if handed else None
+            repair_qty = quantity if condition == Condition.POOR else 0
+            confirm_return(borrowing.pk, request.user, condition=condition, repair_qty=repair_qty,
+                           quantity=quantity, returned_at=returned_at,
+                           expected_out=request.POST.get("expected_out") or None)
+            messages.success(request, f"Return {borrowing.borrowing_id} confirmed ({quantity} unit(s)).")
         except (ServiceError, ValueError) as exc:
             messages.error(request, getattr(exc, "message", str(exc)))
     return _back(request, "staff_borrowings")

@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>REUSE Dashboard, proposed look (mock-up)</title>
+<link rel="stylesheet" href="../../../static/css/style.css">
+<style>
+/* MOCK-UP ONLY: the proposed look, layered on the real stylesheet. Sample numbers, not real data. */
+.workspace { max-width: 1500px; }
+.pagehead p { font-size: 13px; }
+.pagehead h1 { font-size: 26px; }
+.stats-6 { gap: 14px; margin-bottom: 14px; }
+.stats-6 .stat { padding: 15px 16px; }
+.stats-6 .stathead { font-size: 12.5px; }
+.stats-6 .statnum { font-size: 28px; margin-top: 8px; }
+.stats-6 .statfoot { font-size: 11.5px; }
+.panel { padding: 18px; }
+.panelhead h2 { font-size: 14.5px; }
+.panelhead small, .panelhead a { font-size: 11.5px; }
+.suggestion { font-size: 12px; padding: 11px 0; }
+.suggestion b { font-size: 13.5px; margin-bottom: 2px; }
+.status, .badge { font-size: 11px; padding: 4px 10px; }
+.btn-sm { font-size: 12px; padding: 7px 12px; }
+.panelnote { font-size: 12px; }
+.insight { font-size: 12px; }
+.dx { display: grid; gap: 14px; margin-bottom: 14px; }
+.dx.wide { grid-template-columns: 1.25fr 1fr; }
+.dx.even { grid-template-columns: 1fr 1fr; }
+.dx > .panel { margin-bottom: 0; }
+.stack { display: grid; gap: 14px; grid-template-rows: auto 1fr; }
+.stack > .panel { margin-bottom: 0; }
+.two { display: grid; grid-template-columns: 1fr 1fr; column-gap: 32px; }
+@media (max-width: 950px) { .two { grid-template-columns: 1fr; } }
+.truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+/* Request outcomes: donut and legend fill the card */
+.outcomes { display: flex; align-items: center; justify-content: center; gap: 28px; min-height: 230px; flex-wrap: wrap; }
+.panel.fill { display: flex; flex-direction: column; }
+.panel.fill .outcomes { flex: 1; }
+.donut2 { width: 156px; height: 156px; border-radius: 50%; display: grid; place-items: center; flex: none; }
+.donut2 .hole { width: 106px; height: 106px; border-radius: 50%; background: #fff; display: grid; align-content: center; text-align: center; font-size: 28px; font-weight: 850; line-height: 1.1; }
+.donut2 .hole small { font-size: 12px; font-weight: 500; color: var(--muted); }
+.lgd { min-width: 210px; font-size: 13px; }
+.lgd div { display: flex; justify-content: space-between; align-items: center; gap: 18px; padding: 7px 0; border-top: 1px solid var(--line-soft); }
+.lgd div:first-child { border-top: 0; }
+.lgd i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; }
+.lgd b { font-weight: 800; }
+.lgd b span { color: var(--muted); font-weight: 400; margin-left: 8px; }
+/* Inventory snapshot */
+.oos h3 { font-size: 13.5px; margin: 14px 0 4px; display: flex; align-items: center; gap: 8px; }
+.oos h3 em { font-style: normal; font-size: 11.5px; background: var(--red-soft); color: var(--red); border-radius: 20px; padding: 1px 9px; }
+.oos .or { display: grid; grid-template-columns: 1fr auto 78px; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line-soft); font-size: 13px; }
+.oos .or:first-of-type { border-top: 0; }
+.oos .nm { font-weight: 650; }
+.oos .chip { font-size: 11.5px; padding: 2px 10px; border-radius: 20px; background: var(--amber-soft); color: var(--amber); white-space: nowrap; }
+.oos .chip.r { background: var(--red-soft); color: var(--red); }
+.oos .bk { font-size: 12.5px; color: var(--muted); text-align: right; white-space: nowrap; }
+.oos .foot { font-size: 12px; color: var(--muted); margin-top: 6px; }
+.suggestionvalue { font-size: 17px; }
+/* Weekly chart */
+.lc { width: 100%; }
+.lc svg text { fill: #8b838a; stroke: none; font-size: 11.5px; font-family: inherit; }
+.lc .key { display: flex; gap: 18px; font-size: 12px; color: #756d74; margin-top: 8px; flex-wrap: wrap; }
+.lc .key span { display: inline-flex; align-items: center; gap: 7px; }
+/* Stock outlook and risk: short notes, details on hover */
+.hint { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; border: 1px solid #c9c2c7; color: #756d74; font-size: 10.5px; margin-left: 6px; cursor: help; position: relative; font-weight: 600; }
+.hint::after { content: attr(data-tip); position: absolute; left: 50%; top: calc(100% + 6px); transform: translateX(-50%); width: 260px; background: var(--ink); color: #fff; padding: 8px 10px; border-radius: 7px; font-size: 12px; font-weight: 400; line-height: 1.5; opacity: 0; pointer-events: none; transition: opacity .12s; z-index: 5; }
+.hint:hover::after { opacity: 1; }
+/* Filter bar */
+.rangebar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 4px 0 12px; }
+.rangebar .showing { font-size: 13px; color: var(--ink); font-weight: 700; margin-right: auto; }
+.rangebar .showing span { color: var(--muted); font-weight: 500; }
+.rangebar select, .rangebar input { border: 1px solid #e7e1e5; background: #fff; border-radius: 8px; padding: 10px 12px; font-size: 13px; color: #4e474e; }
+.rangebar .custom-dates { display: flex; gap: 8px; }
+/* Bars */
+.hb { display: grid; gap: 10px; }
+.hb .head, .hb .r { display: grid; grid-template-columns: minmax(110px, 34%) minmax(0, 1fr) 84px; gap: 12px; align-items: center; font-size: 13px; }
+.hb .head { font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; font-weight: 700; padding-bottom: 6px; border-bottom: 1px solid var(--line-soft); }
+.hb .head span:last-child, .hb .r b { text-align: right; }
+.hb .track { height: 12px; background: #f5f1f3; border-radius: 4px; overflow: hidden; }
+.hb .track i { display: block; height: 100%; background: var(--maroon); border-radius: 4px; min-width: 3px; }
+.hb .r:nth-child(n+5) .track i { background: #b3687f; }
+.hb .r b { font-weight: 800; font-variant-numeric: tabular-nums; }
+.hb .r b small { font-weight: 500; color: var(--muted); font-size: 11.5px; }
+.hb .r.zero { color: #a29ba0; }
+.hb .r.zero b { font-weight: 500; }
+.hist2 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; align-items: end; height: 210px; }
+.hist2 .c { display: grid; grid-template-rows: auto 1fr auto; height: 100%; text-align: center; gap: 6px; }
+.hist2 .n { font-size: 14px; font-weight: 800; }
+.hist2 .bar { align-self: end; border-radius: 5px 5px 0 0; min-height: 2px; }
+.hist2 .lb { font-size: 12px; color: #756d74; border-top: 1px solid var(--line); padding-top: 6px; }
+.cap { font-size: 12px; color: var(--muted); text-align: center; margin-top: 4px; }
+.note-mock { background: #fff8e6; border: 1px solid #f0dfaf; color: #7a5b12; border-radius: 8px; padding: 9px 14px; font-size: 12.5px; margin-bottom: 14px; }
+@media (max-width: 1250px) { .stats-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 950px) { .dx.wide, .dx.even { grid-template-columns: 1fr; } .stats-6 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style>
+</head>
+<body class="admin">
+<div class="shell">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand"><a class="brandlink" href="#"><img src="../../../static/img/reuse-logo-maroon.png" alt="REUSE logo"><span class="brandtext">REUSE<small>COMMUNITY RESOURCE SYSTEM</small></span></a></div>
+    <nav aria-label="Admin">
+      <div class="navgroup"><div class="navlabel">OVERVIEW</div>
+        <a class="navitem active" href="#"><span class="navicon" data-i="dash"></span><span class="txt">Dashboard</span></a>
+        <a class="navitem" href="#"><span class="navicon" data-i="bell"></span><span class="txt">Notifications</span><span class="navbadge">5</span></a>
+      </div>
+      <div class="navgroup"><div class="navlabel">MANAGEMENT</div>
+        <a class="navitem" href="#"><span class="navicon" data-i="box"></span><span class="txt">Manage Resources</span></a>
+        <a class="navitem" href="#"><span class="navicon" data-i="users"></span><span class="txt">Manage Users</span></a>
+        <a class="navitem" href="#"><span class="navicon" data-i="doc"></span><span class="txt">Borrow Requests</span><span class="navbadge">3</span></a>
+        <a class="navitem" href="#"><span class="navicon" data-i="clip"></span><span class="txt">Active Borrowings</span></a>
+        <a class="navitem" href="#"><span class="navicon" data-i="back"></span><span class="txt">Returns &amp; Records</span></a>
+      </div>
+    </nav>
+  </aside>
+  <div class="main">
+    <header class="topbar"><div class="crumb">REUSE / <strong>Dashboard</strong></div><div class="topright"><span class="rolepill">ADMIN</span></div></header>
+    <main class="workspace">
+      <div class="note-mock">Mock-up of the proposed look. The numbers are sample data and nothing here is connected to the system.</div>
+      <div class="pagehead"><div><h1>System Overview</h1><p>Community activity, trends and forecasts.</p></div><div class="pageactions"><a class="btn" href="#">+ Add Resource</a></div></div>
+
+      <section class="stats stats-6" aria-label="Summary">
+        <a class="stat" href="#"><div class="stathead">Total Users<span class="staticon" data-i="users"></span></div><div class="statnum">8</div><div class="statfoot">Registered accounts</div></a>
+        <a class="stat" href="#"><div class="stathead">Available Units<span class="staticon" data-i="box"></span></div><div class="statnum">128</div><div class="statfoot">Ready to request</div></a>
+        <a class="stat" href="#"><div class="stathead">Pending<span class="staticon" data-i="doc"></span></div><div class="statnum">3</div><div class="statfoot warn">Needs review</div></a>
+        <a class="stat" href="#"><div class="stathead">Ready for Pick Up<span class="staticon" data-i="check"></span></div><div class="statnum">1</div><div class="statfoot">Waiting for pickup</div></a>
+        <a class="stat" href="#"><div class="stathead">Active Borrowing<span class="staticon" data-i="clip"></span></div><div class="statnum">6</div><div class="statfoot">0 due today · 0 tomorrow</div></a>
+        <a class="stat" href="#"><div class="stathead">Overdue<span class="staticon" data-i="hist"></span></div><div class="statnum">2</div><div class="statfoot alert">Needs attention</div></a>
+      </section>
+
+      <div class="dx wide">
+        <section class="panel">
+          <div class="panelhead"><h2>Recent Borrowing Requests</h2><a href="#">View all</a></div>
+          <div class="suggestion"><span class="av">KN</span><div class="grow"><b>Kiel Godwin A. Nuñez</b><span class="truncate">R00085 · Engineering Mathematics Reference Book Vol. 2 ×1 · Dec 1</span></div><span class="status pending">Pending</span><a class="btn secondary btn-sm" href="#">View</a></div>
+          <div class="suggestion"><span class="av">KN</span><div class="grow"><b>Kiel Godwin A. Nuñez</b><span class="truncate">R00084 · Digital Camera with Tripod Set ×1 · Dec 1</span></div><span class="status">Picked up</span><a class="btn secondary btn-sm" href="#">View</a></div>
+          <div class="suggestion"><span class="av">JD</span><div class="grow"><b>Juan Dela Cruz</b><span class="truncate">R00005 · HDMI Cable (3 m) ×1 · Dec 1</span></div><span class="status canceled">Canceled</span><a class="btn secondary btn-sm" href="#">View</a></div>
+          <div class="suggestion"><span class="av">MS</span><div class="grow"><b>Maria Santos</b><span class="truncate">R00004 · Basketball ×2 · Dec 1</span></div><span class="status rejected">Rejected</span><a class="btn secondary btn-sm" href="#">View</a></div>
+          <div class="suggestion"><span class="av">JD</span><div class="grow"><b>Juan Dela Cruz</b><span class="truncate">R00003 · Volleyball Net ×1 · Dec 1</span></div><span class="status">Approved</span><a class="btn secondary btn-sm" href="#">View</a></div>
+        </section>
+        <div class="stack">
+        <section class="panel">
+          <div class="panelhead"><h2>Overdue Returns</h2><a href="#">View all</a></div>
+          <div class="suggestion"><span class="av">D4</span><div class="grow"><b>Demo4 Borrower</b><span class="truncate">B00074 · HDMI Cable (3 m) · <span class="text-alert">Due Nov 28, 2:47 AM</span></span></div><a class="btn secondary btn-sm" href="#">View</a></div>
+          <div class="suggestion"><span class="av">D5</span><div class="grow"><b>Demo5 Borrower</b><span class="truncate">B00075 · Basketball · <span class="text-alert">Due Nov 29, 2:47 AM</span></span></div><a class="btn secondary btn-sm" href="#">View</a></div>
+        </section>
+        <section class="panel">
+          <div class="panelhead"><h2>Overdue Risk<span class="hint" data-tip="Based on each borrower's past return record. New borrowers start at a low score, so one late return does not flag them on its own.">i</span></h2><small>Not late yet, but likely to be</small></div>
+          <div class="suggestion"><span class="av">ME</span><div class="grow"><b>Marco M. Ebreo</b>B00080 · HDMI Cable ×1 · Due Dec 3<br>Returned 1 of 2 items late</div><span class="status pending">Medium risk</span><a class="btn secondary btn-sm" href="#">View</a></div>
+        </section>
+        </div>
+      </div>
+
+      <div class="dx even">
+        <section class="panel fill">
+          <div class="panelhead"><h2>Request Outcomes</h2><small>All time</small></div>
+          <div class="outcomes">
+            <div class="donut2" id="donut"><div class="hole">85<small>requests</small></div></div>
+            <div class="lgd" id="legend"></div>
+          </div>
+        </section>
+        <section class="panel">
+          <div class="panelhead"><h2>Inventory Snapshot</h2><small>140 units in active items</small></div>
+          <div class="suggestion"><span class="suggestionmark" data-i="doc"></span><div class="grow"><b>Reserved</b>Waiting for pickup</div><span class="suggestionvalue">1</span></div>
+          <div class="suggestion"><span class="suggestionmark" data-i="clip"></span><div class="grow"><b>Borrowed</b>With borrowers</div><span class="suggestionvalue">9</span></div>
+          <div class="suggestion"><span class="suggestionmark" data-i="gear"></span><div class="grow"><b>Under repair</b>Not borrowable</div><span class="suggestionvalue">2</span></div>
+          <div class="oos">
+            <h3>Out of stock now <em>3</em></h3>
+            <div class="or"><span class="nm truncate">Digital Camera with Tripod Set</span><span class="chip">Borrowed</span><span class="bk">Back Dec 4</span></div>
+            <div class="or"><span class="nm truncate">Engineering Mathematics Reference Book Vol. 2</span><span class="chip">Borrowed</span><span class="bk"></span></div>
+            <div class="or"><span class="nm truncate">Wireless Presenter</span><span class="chip r">Repair</span><span class="bk"></span></div>
+            <div class="foot">Can still be requested for later dates.</div>
+          </div>
+        </section>
+      </div>
+
+      <section class="panel">
+        <div class="panelhead"><h2>Weekly Pickups and Forecast</h2><small>Last 12 weeks · next 4 weeks</small></div>
+        <div class="lc" id="line"></div>
+        <div class="lc"><div class="key"><span><svg width="22" height="8"><line x1="0" y1="4" x2="22" y2="4" stroke="#800e30" stroke-width="2.5"/></svg>Actual pickups</span><span><svg width="22" height="8"><line x1="0" y1="4" x2="22" y2="4" stroke="#800e30" stroke-width="2.5" stroke-dasharray="5 3"/></svg>Forecast</span><span><i style="width:16px;height:10px;border-radius:2px;background:rgba(128,14,48,.12);display:inline-block"></i>Likely range</span></div></div>
+        <p class="insight"><b>Forecast.</b> About 12 pickups a week over the next 4 weeks, 28% higher than the last 4 weeks. Based on 12 complete weeks.</p>
+      </section>
+
+      <section class="panel">
+        <div class="panelhead"><h2>Stock Outlook<span class="hint" data-tip="Projected units out at once = forecast units borrowed per week × average loan length. Items over 80% of their lendable units are listed.">i</span></h2><small>Items that may run short</small></div>
+        <div class="two">
+          <div class="suggestion"><span class="suggestionmark" data-i="alert"></span><div class="grow"><b>Projector</b>4.6 a week · kept 7 days · 5 of 4 lendable<div class="meter"><span class="meter-fill short" style="width:100%"></span></div></div><span class="status rejected">Short by 1</span></div>
+          <div class="suggestion"><span class="suggestionmark" data-i="alert"></span><div class="grow"><b>HDMI Cable (3 m)</b>2.1 a week · kept 3 days · 3 of 4 lendable<div class="meter"><span class="meter-fill" style="width:78%"></span></div></div><span class="status pending">Tight · 78%</span></div>
+        </div>
+      </section>
+
+      <form class="rangebar" onsubmit="return false">
+        <div class="showing">Showing: <span id="showing">This Year · Jan 1 – Dec 1, 2026</span></div>
+        <select id="rng" aria-label="Date range"><option>Today</option><option>This Week</option><option>This Month</option><option selected>This Year</option><option value="custom">Custom Range</option></select>
+        <span class="custom-dates" id="cd" hidden><input type="date" aria-label="From" value="2026-11-10"><input type="date" aria-label="To" value="2026-11-30"></span>
+        <button class="btn" type="submit">Apply</button>
+      </form>
+
+      <div class="dx even">
+        <section class="panel">
+          <div class="panelhead"><h2>Most Borrowed Items</h2><small>This year</small></div>
+          <div class="hb">
+            <div class="head"><span>Item</span><span></span><span>Borrowings · Units</span></div>
+            <div class="r"><span class="truncate">Projector</span><span class="track"><i style="width:100%"></i></span><b>25<small> · 38</small></b></div>
+            <div class="r"><span class="truncate">Extension Cord</span><span class="track"><i style="width:40%"></i></span><b>10<small> · 10</small></b></div>
+            <div class="r"><span class="truncate">HDMI Cable (3 m)</span><span class="track"><i style="width:36%"></i></span><b>9<small> · 13</small></b></div>
+            <div class="r"><span class="truncate">Whiteboard Marker Set</span><span class="track"><i style="width:36%"></i></span><b>9<small> · 13</small></b></div>
+            <div class="r"><span class="truncate">Basketball</span><span class="track"><i style="width:36%"></i></span><b>9<small> · 11</small></b></div>
+          </div>
+        </section>
+        <section class="panel">
+          <div class="panelhead"><h2>Return Times</h2><small>This year</small></div>
+          <div class="hist2">
+            <div class="c"><span class="n">52</span><span class="bar" style="height:100%;background:#39764e"></span><span class="lb">On time</span></div>
+            <div class="c"><span class="n">2</span><span class="bar" style="height:4%;background:#c79a4f"></span><span class="lb">1 day</span></div>
+            <div class="c"><span class="n">8</span><span class="bar" style="height:15%;background:#89652c"></span><span class="lb">2–3 days</span></div>
+            <div class="c"><span class="n">10</span><span class="bar" style="height:19%;background:#b4566b"></span><span class="lb">4–7 days</span></div>
+            <div class="c"><span class="n">1</span><span class="bar" style="height:2%;background:#9b3d52"></span><span class="lb">8+ days</span></div>
+          </div>
+          <div class="cap">Days late</div>
+          <p class="insight"><b>71% returned on time</b> out of 73 returns. 2 borrowings are overdue and not back yet (<a href="#">view</a>).</p>
+        </section>
+      </div>
+
+      <div class="dx even">
+        <section class="panel">
+          <div class="panelhead"><h2>Borrowings by Purpose</h2><small>This year</small></div>
+          <div class="hb">
+            <div class="head"><span>Purpose</span><span></span><span>Borrowings · Units</span></div>
+            <div class="r"><span class="truncate">Class Activity</span><span class="track"><i style="width:100%"></i></span><b>79<small> · 254</small></b></div>
+            <div class="r zero"><span class="truncate">School Project</span><span class="track"><i style="width:0"></i></span><b>0</b></div>
+            <div class="r zero"><span class="truncate">Organization Event</span><span class="track"><i style="width:0"></i></span><b>0</b></div>
+            <div class="r zero"><span class="truncate">Faculty/Staff Activity</span><span class="track"><i style="width:0"></i></span><b>0</b></div>
+            <div class="r zero"><span class="truncate">Other</span><span class="track"><i style="width:0"></i></span><b>0</b></div>
+          </div>
+        </section>
+        <section class="panel">
+          <div class="panelhead"><h2>Borrowings by Category</h2><small>This year</small></div>
+          <div class="hb">
+            <div class="head"><span>Category</span><span></span><span>Borrowings · Units</span></div>
+            <div class="r"><span class="truncate">Audio-Visual and Electronic</span><span class="track"><i style="width:100%"></i></span><b>35<small> · 52</small></b></div>
+            <div class="r"><span class="truncate">Tools and Event Materials</span><span class="track"><i style="width:51%"></i></span><b>18<small> · 170</small></b></div>
+            <div class="r"><span class="truncate">Sports Equipment</span><span class="track"><i style="width:49%"></i></span><b>17<small> · 19</small></b></div>
+            <div class="r"><span class="truncate">School and Office Supplies</span><span class="track"><i style="width:26%"></i></span><b>9<small> · 13</small></b></div>
+            <div class="r zero"><span class="truncate">Books and Learning Materials</span><span class="track"><i style="width:0"></i></span><b>0</b></div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+</div>
+<script>
+var P={dash:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',bell:'<path d="M6 9a6 6 0 0 1 12 0c0 5 2 6 2 6H4s2-1 2-6"/><path d="M10 19a2 2 0 0 0 4 0"/>',box:'<path d="M12 3 4 7v10l8 4 8-4V7z"/><path d="M4 7l8 4 8-4M12 11v10"/>',users:'<circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.5 3-6 6-6s6 2.5 6 6"/><path d="M18 8v6M15 11h6"/>',doc:'<path d="M6 3h9l4 4v14H6z"/><path d="M9 12h7M9 16h7"/>',clip:'<rect x="5" y="5" width="14" height="16" rx="2"/><path d="M9 5V3h6v2M9 11h6"/>',back:'<path d="M9 7 4 12l5 5"/><path d="M4 12h11a5 5 0 0 1 0 10h-3"/>',check:'<path d="m5 12 5 5 9-10"/>',hist:'<path d="M4 12a8 8 0 1 0 3-6.2L4 8"/><path d="M4 3v5h5M12 8v4l3 2"/>',gear:'<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>',alert:'<path d="M12 4 3 20h18z"/><path d="M12 10v4M12 17h.01"/>'};
+document.querySelectorAll('[data-i]').forEach(function(e){e.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+P[e.dataset.i]+'</svg>'});
+document.querySelectorAll('.av').forEach(function(a){a.style.cssText='width:34px;height:34px;border-radius:50%;background:var(--soft);color:var(--maroon);font-size:11px;font-weight:800;display:grid;place-items:center;flex:none'});
+var ST=[['Picked up',79,'#39764e'],['Approved / Reserved',1,'#7fb08f'],['Pending',3,'#c98b2c'],['Rejected',1,'#9b3d52'],['Canceled',1,'#a9a2a7']],tot=85,acc=0,stops=[];
+ST.forEach(function(s){var p=s[1]/tot*100;stops.push(s[2]+' '+acc+'% '+(acc+p)+'%');acc+=p});
+document.getElementById('donut').style.background='conic-gradient('+stops.join(',')+')';
+document.getElementById('legend').innerHTML=ST.map(function(s){return '<div><span><i style="background:'+s[2]+'"></i>'+s[0]+'</span><b>'+s[1]+'<span>'+Math.round(s[1]/tot*100)+'%</span></b></div>'}).join('');
+function line(){var box=document.getElementById('line'),W=box.clientWidth||900,H=230,pl=34,pr=10,pt=10,pb=26,act=[3,4,4,5,5,6,6,7,7,8,11,10],fc=[11,11,12,12],lo=[8,8,8,8],hi=[14,15,16,16],n=act.length+fc.length,max=18;
+var X=function(i){return pl+i*(W-pl-pr)/(n-1)},Y=function(v){return pt+(H-pt-pb)*(1-v/max)};
+var s='<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'">';
+[0,5,10,15].forEach(function(v){s+='<line x1="'+pl+'" x2="'+(W-pr)+'" y1="'+Y(v)+'" y2="'+Y(v)+'" stroke="#ece8eb"/><text x="'+(pl-8)+'" y="'+(Y(v)+4)+'" text-anchor="end">'+v+'</text>'});
+var a=act.map(function(v,i){return X(i)+','+Y(v)}).join(' ');
+s+='<polygon points="'+X(0)+','+Y(0)+' '+a+' '+X(act.length-1)+','+Y(0)+'" fill="#f0e7eb"/>';
+var up=[[act.length-1,act[act.length-1]]].concat(fc.map(function(v,i){return [act.length+i,hi[i]]})),dn=[[act.length-1,act[act.length-1]]].concat(fc.map(function(v,i){return [act.length+i,lo[i]]})).reverse();
+s+='<polygon points="'+up.concat(dn).map(function(p){return X(p[0])+','+Y(p[1])}).join(' ')+'" fill="rgba(128,14,48,.10)"/>';
+s+='<polyline points="'+a+'" fill="none" stroke="#800e30" stroke-width="2.5"/>';
+s+='<polyline points="'+[[act.length-1,act[act.length-1]]].concat(fc.map(function(v,i){return [act.length+i,v]})).map(function(p){return X(p[0])+','+Y(p[1])}).join(' ')+'" fill="none" stroke="#800e30" stroke-width="2.5" stroke-dasharray="6 4"/>';
+act.forEach(function(v,i){s+='<circle cx="'+X(i)+'" cy="'+Y(v)+'" r="4.5" fill="#fff" stroke="#800e30" stroke-width="2"><title>Week '+(i+1)+': '+v+' pickups</title></circle>'});
+fc.forEach(function(v,i){s+='<circle cx="'+X(act.length+i)+'" cy="'+Y(v)+'" r="4" fill="#fff" stroke="#b3687f" stroke-width="2"><title>Forecast: about '+v+'</title></circle>'});
+var lab=['Sep 07','Sep 28','Oct 19','Nov 09','Nov 30','Dec 21'],idx=[0,3,6,9,12,15];
+idx.forEach(function(i,k){s+='<text x="'+X(i)+'" y="'+(H-6)+'" text-anchor="'+(k==idx.length-1?'end':'middle')+'">'+lab[k]+'</text>'});
+box.innerHTML=s+'</svg>'}
+line();window.addEventListener('resize',line);
+document.getElementById('rng').addEventListener('change',function(){var c=this.value==='custom';document.getElementById('cd').hidden=!c;document.getElementById('showing').textContent=c?'Custom Range · Nov 10 – Nov 30, 2026':this.value+' · sample'});
+</script>
+</body>
+</html>

@@ -97,7 +97,7 @@
   // ---------------------------------------------------------------- request form (new + edit)
   function openRequestForm(item, existing = null) {
     const editing = Boolean(existing);
-    const max = Math.max(1, item.available_qty);
+    const max = Math.max(1, item.lendable_qty);  // the dates decide how many are free; slots gray out below
     const qty = Math.min(existing ? existing.quantity : 1, max);
     const today = fmt.toDateInput(new Date());
     const v = existing
@@ -119,12 +119,13 @@
              <div class="dt-row"><input class="control" id="rf-return" name="return_day" type="date" min="${today}" value="${esc(v.returnDay)}">
                <select class="control" name="return_time" aria-label="Return time"></select></div><p class="field-error"></p></div>
          </div>
+         <p class="muted" id="rf-booked" hidden></p>
          <div class="form-field" data-field="quantity"><label for="rf-qty">Quantity</label>
            <div class="qty-row">
              <button type="button" class="qty-btn" data-step="-1" aria-label="Decrease quantity">−</button>
              <input class="control" id="rf-qty" name="quantity" type="number" inputmode="numeric" min="1" max="${max}" value="${qty}">
              <button type="button" class="qty-btn" data-step="1" aria-label="Increase quantity">+</button>
-             <span class="muted">${max} available</span>
+             <span class="muted">${max} in total</span>
            </div><p class="field-error"></p></div>
          <div class="form-field" data-field="reason"><label for="rf-reason">Reason for Borrowing</label>
            <select class="control" id="rf-reason" name="reason"><option value="">Select a reason</option>
@@ -143,7 +144,7 @@
     const form = modal.body.querySelector("#request-form");
     const alertBox = form.querySelector("#rf-alert");
     const quantity = form.elements.quantity;
-    const setQuantity = (n) => { quantity.value = Math.min(max, Math.max(1, Number(n) || 1)); };
+    const setQuantity = (n) => { quantity.value = Math.min(max, Math.max(1, Number(n) || 1)); refresh(); };
     quantity.addEventListener("change", () => setQuantity(quantity.value));
     form.querySelectorAll("[data-step]").forEach((btn) => {
       btn.addEventListener("click", () => setQuantity(Number(quantity.value) + Number(btn.dataset.step)));
@@ -152,25 +153,44 @@
       form.querySelector("#rf-other-wrap").hidden = e.target.value !== "other";
     });
 
-    // Time lists: office hours in 30-minute slots. Passed times, and returns less than the
-    // minimum after the pickup, are disabled (grayed). A chosen time that becomes disabled is cleared.
+    // Time lists: office hours in 30-minute slots. Passed times, returns less than the minimum
+    // after the pickup, and times when too few units are free (approved bookings and loans) are
+    // disabled (grayed). A chosen time that becomes disabled is cleared. The server re-checks all of it.
     const rules = JSON.parse(document.getElementById("borrow-rules").textContent);
     const { borrow_day: bDay, borrow_time: bTime, return_day: rDay, return_time: rTime } = form.elements;
+    const bookedNote = form.querySelector("#rf-booked");
+    let booked = { lendable: item.lendable_qty, bookings: [] };
     const fill = (select, kind, day, borrow, keep = select.value) => {
-      const slots = R.slots.list(rules, kind, day, new Date(), borrow);
+      const left = booked.lendable - (Number(quantity.value) || 1);
+      const slots = R.slots.list(rules, kind, day, new Date(), borrow).map((s) => {
+        const at = new Date(`${day}T${s.time}`);
+        const busy = kind === "borrow" ? R.slots.peak(booked.bookings, at, at) : borrow && R.slots.peak(booked.bookings, borrow, at);
+        return { ...s, booked: !s.disabled && busy > left };
+      });
       select.disabled = !day;  // grayed until a date is chosen
       select.innerHTML = `<option value="">Select time</option>` + slots.map((s) =>
-        `<option value="${s.time}"${s.disabled ? " disabled" : ""}>${R.slots.label(s.time)}</option>`).join("");
-      if (slots.some((s) => s.time === keep && !s.disabled)) select.value = keep;
+        `<option value="${s.time}"${s.disabled || s.booked ? " disabled" : ""}>${R.slots.label(s.time)}${s.booked ? " — booked" : ""}</option>`).join("");
+      if (slots.some((s) => s.time === keep && !s.disabled && !s.booked)) select.value = keep;
+      return slots;
     };
     const refresh = (keepBorrow = bTime.value, keepReturn = rTime.value) => {
-      fill(bTime, "borrow", bDay.value, null, keepBorrow);
+      const open = fill(bTime, "borrow", bDay.value, null, keepBorrow).filter((s) => !s.disabled);
+      const full = open.length > 0 && open.every((s) => s.booked);
+      form.querySelector('[data-field="borrow_date"] .field-error').textContent = full ? "Fully booked this day." : "";
       rDay.min = bDay.value || today;
       const borrow = bDay.value && bTime.value ? new Date(`${bDay.value}T${bTime.value}`) : null;
       fill(rTime, "return", rDay.value, borrow, keepReturn);
     };
     [bDay, bTime, rDay].forEach((el) => el.addEventListener("change", () => refresh()));
     refresh(v.borrowTime, v.returnTime);  // an old request keeps its times only if they are still valid slots
+    R.api.get(`/api/items/${item.id}/bookings/`).then((res) => {
+      if (!res.ok) return;  // nothing grayed; the server still refuses booked dates
+      booked = res;
+      const shown = res.bookings.slice(0, 5).map((b) => `${fmt.dateTime(b.start)} – ${b.end ? fmt.dateTime(b.end) : "until returned"} (${b.quantity} of ${res.lendable})`);
+      bookedNote.hidden = !shown.length;
+      bookedNote.textContent = shown.length ? `Already booked: ${shown.join("; ")}` : "";
+      refresh();
+    });
 
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -335,7 +355,7 @@
            ${row("Quantity:", b.quantity)}
            ${row("Borrowed on:", fmt.long(b.picked_up_at))}
            ${row("Due on:", fmt.long(b.due_at))}
-           ${b.returned_at ? row("Returned on:", fmt.long(b.returned_at)) : ""}
+           ${b.status === "returned" && b.returned_at ? row("Returned on:", fmt.long(b.returned_at)) : ""}
            ${row("Purpose:", esc(b.purpose))}
            ${row("Pickup Location:", esc(b.pickup_area))}
            ${row("Return Location:", esc(b.return_area))}
@@ -374,7 +394,7 @@
            ${row("Borrow date:", fmt.long(r.borrow_at))}
            ${row("Return date:", fmt.long(r.return_at))}
            ${r.picked_up_at ? row("Picked up on:", fmt.long(r.picked_up_at)) : ""}
-           ${r.returned_at ? row("Returned on:", fmt.long(r.returned_at)) : ""}
+           ${r.return_id && r.returned_at ? row("Returned on:", fmt.long(r.returned_at)) : ""}
            ${row("Status:", esc(r.status))}
            ${row("Reason for borrowing:", esc(r.purpose))}
          </dl>

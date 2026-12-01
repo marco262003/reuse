@@ -17,7 +17,7 @@
       <td>{{ b.user.full_name }}<small>{{ b.user.email }}</small></td>
       <td>{{ b.picked_up_at|date:"M d, Y · g:i A" }}</td>
       <td>{{ b.due_at|date:"M d, Y · g:i A" }}</td>
-      <td>{{ b.returned_at|date:"M d, Y · g:i A" }}</td>
+      <td>{{ b.returned_at|date:"M d, Y · g:i A" }}{% if b.is_penalized %} <span class="status overdue">Late (1 h+)</span>{% endif %}</td>
       <td>{{ b.return_id }}</td>
     </tr>{% empty %}<tr><td colspan="7" class="empty">No returns found.</td></tr>{% endfor %}</tbody>
   </table>
